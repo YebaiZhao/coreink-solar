@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export PYTHONPYCACHEPREFIX="$project_root/.tools/pycache"
+cd "$project_root"
+mkdir -p .local/host dist/previews
+"${COREINK_CXX:-c++}" -std=c++17 -I src -I .pio/libdeps/coreink/M5GFX/src/lgfx/Fonts \
+  tests/host_render.cpp -o .local/host/check-render
+.local/host/check-render > dist/previews/positions.txt
+./.tools/venv/bin/python scripts/render-previews.py

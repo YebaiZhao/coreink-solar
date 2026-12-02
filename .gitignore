@@ -1,0 +1,24 @@
+# Local SDK, Python environment, downloaded libraries, PlatformIO build state
+.tools/
+.pio/
+.venv/
+# Device logs, original chat history, machine-specific notes
+.local/
+*.log
+# Generated firmware, desktop test binaries, release packages and previews
+dist/
+*.bin
+*.elf
+*.map
+*.zip
+# Python and macOS
+__pycache__/
+*.py[cod]
+.DS_Store
+.AppleDouble/
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key

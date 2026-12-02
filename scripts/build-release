@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export PYTHONPYCACHEPREFIX="$project_root/.tools/pycache"
+cd "$project_root"
+version=$(cat VERSION)
+./scripts/pio run -e coreink
+mkdir -p dist
+./.tools/venv/bin/python -m esptool --chip esp32 merge_bin \
+  -o "dist/coreink-solar-$version-full.bin" \
+  --flash_mode dio --flash_freq 40m --flash_size 4MB \
+  0x1000 .pio/build/coreink/bootloader.bin \
+  0x8000 .pio/build/coreink/partitions.bin \
+  0xe000 .tools/platformio-core/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
+  0x10000 .pio/build/coreink/firmware.bin
+./.tools/venv/bin/python - "$version" <<'PY'
+from pathlib import Path
+import hashlib,sys
+path=Path('dist')/f'coreink-solar-{sys.argv[1]}-full.bin'
+line=f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
+path.with_suffix('.bin.sha256').write_text(line)
+print(line,end='')
+PY

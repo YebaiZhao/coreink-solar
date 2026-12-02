@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export PYTHONPYCACHEPREFIX="$project_root/.tools/pycache"
+exec "$project_root/.tools/venv/bin/python" "$project_root/scripts/serial_clock.py" "$@"

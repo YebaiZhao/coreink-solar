@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export PYTHONPYCACHEPREFIX="$project_root/.tools/pycache"
+export PLATFORMIO_CORE_DIR="$project_root/.tools/platformio-core"
+export PLATFORMIO_SETTING_ENABLE_TELEMETRY=no
+cd "$project_root"
+exec "$project_root/.tools/venv/bin/python" -m platformio "$@"
