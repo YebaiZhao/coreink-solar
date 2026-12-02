@@ -1,0 +1,13 @@
+NASA SVS CGI Moon Kit (SVS ID 4720)
+https://svs.gsfc.nasa.gov/4720/
+
+Visualizations and textures by Ernie Wright, NASA's Scientific Visualization
+Studio (Goddard Space Flight Center), derived from NASA Lunar Reconnaissance
+Orbiter (LRO) data:
+- LROC Global Color Mosaic (`lroc_color_poles_1k.jpg`)
+- LOLA Lunar Digital Elevation Model (`ldem_4_uint.tif`)
+
+Per NASA Media Usage Guidelines, NASA imagery and scientific visualization
+data are in the public domain and not subject to copyright protection in the
+United States. Downsampled and baked into `src/moon_map.hpp` by
+`scripts/bake_moon_map.py`.
