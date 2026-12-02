@@ -146,27 +146,55 @@ int main() {
   s.minute = 6;
   s.second = 16;
   s.charging = false;
-  s.sys = {"1.3.1", "ESP32-PICO-D4", 240, 4, 248, false, false};
+  s.sys = {"1.3.1", "2026-12-02", "ESP32-PICO-D4", 240, 4, 248, false, false};
 
   assert(std::abs(solar::julianDate(s) - 2461376.629351852) < 1e-8);
 
+  // Equivalent instants across arbitrary timezones map to the same Julian Date.
+  auto sUtc = s;
+  sUtc.hour = 3;
+  sUtc.tzOffsetMin = 0;
+  assert(std::abs(solar::julianDate(sUtc) - solar::julianDate(s)) < 1e-8);
+
+  auto sEst = s;
+  sEst.day = 1;
+  sEst.hour = 22;
+  sEst.tzOffsetMin = -300;
+  assert(std::abs(solar::julianDate(sEst) - solar::julianDate(s)) < 1e-8);
+
+  auto sIst = s;
+  sIst.hour = 8;
+  sIst.minute = 36;
+  sIst.tzOffsetMin = 330;
+  assert(std::abs(solar::julianDate(sIst) - solar::julianDate(s)) < 1e-8);
+
   // Lazy calculation invariants on fresh AstroCache.
   solar::AstroCache lazy{};
-  assert(!solar::ensurePageData(s, lazy, solar::PAGE_ABOUT));
-  assert(!lazy.hasSolar && !lazy.hasMoon);
+  assert(!solar::ensurePageData(s, lazy, solar::PAGE_SYSTEM));
+  assert(!lazy.hasSolar && !lazy.hasSky && !lazy.hasMoon);
   for (bool flag : lazy.hasDetail) {
     assert(!flag);
   }
 
   assert(solar::ensurePageData(s, lazy, solar::PAGE_SOLAR_DIAL));
-  assert(lazy.hasSolar && !lazy.hasMoon);
+  assert(lazy.hasSolar && !lazy.hasSky && !lazy.hasMoon);
   for (bool flag : lazy.hasDetail) {
     assert(!flag);
   }
   assert(!solar::ensurePageData(s, lazy, solar::PAGE_PLANET_TABLE));
 
+  assert(solar::ensurePageData(s, lazy, solar::PAGE_SKY));
+  assert(lazy.hasSky && !lazy.hasMoon);
+  assert(lazy.sky.speedKmS > 29.0 && lazy.sky.speedKmS < 30.6);
+  assert(lazy.sky.nearestIdx != 2 && lazy.sky.bestIdx != 2);
+  assert(lazy.sky.bestElongDeg >= 0.0 && lazy.sky.bestElongDeg <= 180.0);
+  assert(std::abs(lazy.sky.geoDistAU[lazy.sky.nearestIdx] -
+                  lazy.sky.nearestDistAU) < 1e-12);
+
   assert(solar::ensurePageData(s, lazy, solar::PAGE_EARTH_MOON));
   assert(lazy.hasMoon && !lazy.hasDetail[2] && !lazy.hasDetail[4] && !lazy.hasDetail[5]);
+  assert(solar::ensurePageData(s, lazy, solar::PAGE_MARS));
+  assert(lazy.hasDetail[3]);
 
   assert(solar::ensurePageData(s, lazy, solar::PAGE_JUPITER));
   assert(lazy.hasDetail[4] && !lazy.hasDetail[5]);
@@ -211,6 +239,7 @@ int main() {
 
   const char* previewNames[solar::kPageCount] = {
       "dist/previews/home.pbm",
+      "dist/previews/sky.pbm",
       "dist/previews/data.pbm",
       "dist/previews/mercury.pbm",
       "dist/previews/venus.pbm",
@@ -220,7 +249,7 @@ int main() {
       "dist/previews/saturn.pbm",
       "dist/previews/uranus.pbm",
       "dist/previews/neptune.pbm",
-      "dist/previews/about.pbm",
+      "dist/previews/system.pbm",
   };
 
   Bitmap b;
@@ -232,14 +261,14 @@ int main() {
     unsigned char beforeTick[200][200];
     std::memcpy(beforeTick, b.pixels, sizeof(beforeTick));
     auto tick = s;
-    tick.second = 17;
+    tick.minute = 7;
     solar::renderClock(b, tick);
     int changed = 0;
     for (int y = 0; y < 200; ++y) {
       for (int x = 0; x < 200; ++x) {
         if (beforeTick[y][x] != b.pixels[y][x]) {
           ++changed;
-          assert(x >= 147 && x < 197 && y >= 2 && y < 12);
+          assert(x >= 165 && x < 197 && y >= 2 && y < 12);
         }
       }
     }
@@ -258,6 +287,8 @@ int main() {
 
     if (page == solar::PAGE_SOLAR_DIAL) {
       b.save("dist/previews/home-sleep.pbm");
+    } else if (page == solar::PAGE_SKY) {
+      b.save("dist/previews/sky-sleep.pbm");
     } else if (page == solar::PAGE_PLANET_TABLE) {
       b.save("dist/previews/data-sleep.pbm");
     } else if (page == solar::PAGE_EARTH_MOON) {
@@ -275,11 +306,48 @@ int main() {
         solar::renderHeader(b, s, page, false);
         solar::renderHeader(b, s, page, true);
         solar::renderFooter(b, s, page, false);
+        solar::renderFooter(b, s, page, false, true);
         solar::renderFooter(b, s, page, true);
       }
     }
   }
   s.charging = false;
+
+  for (int page = 0; page < solar::kPageCount; ++page) {
+    solar::renderHelp(b, s, page);
+    unsigned char beforeTick[200][200];
+    std::memcpy(beforeTick, b.pixels, sizeof(beforeTick));
+    auto tick = s;
+    tick.minute = 7;
+    solar::renderClock(b, tick);
+    for (int y = 0; y < 200; ++y) {
+      for (int x = 0; x < 200; ++x) {
+        if (beforeTick[y][x] != b.pixels[y][x]) {
+          assert(x >= 165 && x < 197 && y >= 2 && y < 12);
+        }
+      }
+    }
+    if (page == solar::PAGE_SOLAR_DIAL) {
+      b.save("dist/previews/about.pbm");
+    } else if (page == solar::PAGE_SKY) {
+      b.save("dist/previews/sky-help.pbm");
+    } else if (page == solar::PAGE_EARTH_MOON) {
+      b.save("dist/previews/moon-help.pbm");
+    } else if (page == solar::PAGE_SATURN) {
+      b.save("dist/previews/saturn-help.pbm");
+    } else if (page == solar::PAGE_SYSTEM) {
+      b.save("dist/previews/system-help.pbm");
+    }
+  }
+
+  // Verify System and About overlay text bounds across positive, negative, zero, and half-hour UTC offsets.
+  solar::AstroCache dummyCache{};
+  for (int tzMin : {-300, 0, 330, 840}) {
+    auto tzSample = s;
+    tzSample.tzOffsetMin = tzMin;
+    solar::render(b, tzSample, dummyCache, solar::PAGE_SYSTEM);
+    solar::renderHelp(b, tzSample, solar::PAGE_SOLAR_DIAL);
+  }
 
   // Render additional lunar phases to verify tilt, maria orientation, and relief.
   struct MoonSample {

@@ -7,17 +7,18 @@ constexpr double rad = pi / 180.0;
 
 enum Page : int {
   PAGE_SOLAR_DIAL = 0,
-  PAGE_PLANET_TABLE = 1,
-  PAGE_MERCURY = 2,
-  PAGE_VENUS = 3,
-  PAGE_EARTH_MOON = 4,
-  PAGE_MARS = 5,
-  PAGE_JUPITER = 6,
-  PAGE_SATURN = 7,
-  PAGE_URANUS = 8,
-  PAGE_NEPTUNE = 9,
-  PAGE_ABOUT = 10,
-  kPageCount = 11,
+  PAGE_SKY = 1,
+  PAGE_PLANET_TABLE = 2,
+  PAGE_MERCURY = 3,
+  PAGE_VENUS = 4,
+  PAGE_EARTH_MOON = 5,
+  PAGE_MARS = 6,
+  PAGE_JUPITER = 7,
+  PAGE_SATURN = 8,
+  PAGE_URANUS = 9,
+  PAGE_NEPTUNE = 10,
+  PAGE_SYSTEM = 11,
+  kPageCount = 12,
 };
 
 // NASA/JPL approximate positions, Table 1 (1800-2050), J2000 ecliptic.
@@ -112,8 +113,11 @@ struct PlanetDetail {
   bool tritonInFront;
 };
 
+constexpr int kDefaultTzOffsetMin = 480;
+
 struct SystemInfo {
   const char* version;
+  const char* buildDate;
   const char* chipModel;
   int cpuMHz;
   int flashMB;
@@ -124,20 +128,38 @@ struct SystemInfo {
 
 struct Snapshot {
   int year, month, day, hour, minute, second, battery, millivolts;
+  int tzOffsetMin = kDefaultTzOffsetMin;
   bool charging;
   SystemInfo sys;
 };
 
+struct SkyView {
+  double sunDistAU = 1.0;
+  double lightMinutes = 8.3;
+  double speedKmS = 29.8;
+  double signedElongDeg[8]{};
+  double geoDistAU[8]{};
+  int distRank[8]{};
+  int nearestIdx = 1;
+  double nearestDistAU = 0.0;
+  int bestIdx = 4;
+  double bestElongDeg = 0.0;
+  bool bestEvening = true;
+};
+
 struct AstroCache {
   bool hasSolar = false;
+  bool hasSky = false;
   bool hasMoon = false;
   bool hasDetail[8] = {};
   Planet planets[8]{};
+  SkyView sky{};
   MoonData moon{};
   PlanetDetail detail[8]{};
 
   void invalidate() {
     hasSolar = false;
+    hasSky = false;
     hasMoon = false;
     for (bool& flag : hasDetail) {
       flag = false;
@@ -165,7 +187,7 @@ inline double julianDate(const Snapshot& s) {
   const int y = s.year + 4800 - a;
   const int m = s.month + 12 * a - 3;
   const int jdn = s.day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
-  return jdn - 0.5 + (s.hour - 8 + s.minute / 60.0 + s.second / 3600.0) / 24.0;
+  return jdn - 0.5 + (s.hour * 60.0 + s.minute - s.tzOffsetMin + s.second / 60.0) / 1440.0;
 }
 
 inline double displayLongitude(double deg) {
@@ -405,11 +427,92 @@ inline void calculatePlanetDetail(const Snapshot& s, AstroCache& c, int idx) {
   c.hasDetail[idx] = true;
 }
 
+inline void calculateSkyView(const Snapshot& s, AstroCache& c) {
+  if (!c.hasSolar) {
+    calculateSolar(s, c);
+  }
+  constexpr double rad = 3.14159265358979323846 / 180.0;
+  const Planet& e = c.planets[2];
+  c.sky = SkyView{};
+  c.sky.sunDistAU = e.distance;
+  c.sky.lightMinutes = e.distance * 8.316746397;
+  c.sky.speedKmS =
+      29.7846918 * std::sqrt(2.0 / e.distance - 1.0 / e.semiMajorAxis);
+
+  const double antiSunDeg = std::atan2(-e.y, -e.x) / rad;
+  int order[7] = {0, 1, 3, 4, 5, 6, 7};
+  c.sky.nearestDistAU = 1e9;
+  c.sky.bestElongDeg = -1.0;
+  for (int i : order) {
+    const Planet& p = c.planets[i];
+    const double dx = p.x - e.x;
+    const double dy = p.y - e.y;
+    const double dz = p.z - e.z;
+    const double geoDist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const double signedElong =
+        std::remainder(std::atan2(dy, dx) / rad - antiSunDeg, 360.0);
+    c.sky.geoDistAU[i] = geoDist;
+    c.sky.signedElongDeg[i] = signedElong;
+    if (geoDist < c.sky.nearestDistAU) {
+      c.sky.nearestDistAU = geoDist;
+      c.sky.nearestIdx = i;
+    }
+    const double absElong = std::abs(signedElong);
+    if (absElong > c.sky.bestElongDeg) {
+      c.sky.bestElongDeg = absElong;
+      c.sky.bestIdx = i;
+      c.sky.bestEvening = signedElong >= 0.0;
+    }
+  }
+  for (int a = 0; a < 7; ++a) {
+    for (int b = a + 1; b < 7; ++b) {
+      if (c.sky.geoDistAU[order[b]] < c.sky.geoDistAU[order[a]]) {
+        const int tmp = order[a];
+        order[a] = order[b];
+        order[b] = tmp;
+      }
+    }
+  }
+  for (int r = 0; r < 7; ++r) {
+    c.sky.distRank[order[r]] = r;
+  }
+  c.hasSky = true;
+}
+
+inline int planetIndexForPage(int page) {
+  switch (page) {
+    case PAGE_MERCURY:
+      return 0;
+    case PAGE_VENUS:
+      return 1;
+    case PAGE_MARS:
+      return 3;
+    case PAGE_JUPITER:
+      return 4;
+    case PAGE_SATURN:
+      return 5;
+    case PAGE_URANUS:
+      return 6;
+    case PAGE_NEPTUNE:
+      return 7;
+    default:
+      return -1;
+  }
+}
+
 inline bool ensurePageData(const Snapshot& s, AstroCache& c, int page) {
+  if (page == PAGE_SYSTEM) {
+    return false;
+  }
   bool computed = false;
   if (page == PAGE_SOLAR_DIAL || page == PAGE_PLANET_TABLE) {
     if (!c.hasSolar) {
       calculateSolar(s, c);
+      computed = true;
+    }
+  } else if (page == PAGE_SKY) {
+    if (!c.hasSky) {
+      calculateSkyView(s, c);
       computed = true;
     }
   } else if (page == PAGE_EARTH_MOON) {
@@ -417,9 +520,9 @@ inline bool ensurePageData(const Snapshot& s, AstroCache& c, int page) {
       calculateMoon(s, c);
       computed = true;
     }
-  } else if (page >= PAGE_MERCURY && page <= PAGE_NEPTUNE) {
-    const int idx = page - 2;
-    if (!c.hasDetail[idx]) {
+  } else {
+    const int idx = planetIndexForPage(page);
+    if (idx >= 0 && !c.hasDetail[idx]) {
       calculatePlanetDetail(s, c, idx);
       computed = true;
     }

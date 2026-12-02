@@ -15,6 +15,8 @@ inline const char* pageTitle(int page) {
   switch (page) {
     case PAGE_SOLAR_DIAL:
       return "SOLAR";
+    case PAGE_SKY:
+      return "SKY";
     case PAGE_PLANET_TABLE:
       return "PLANETS";
     case PAGE_MERCURY:
@@ -33,8 +35,8 @@ inline const char* pageTitle(int page) {
       return "URANUS";
     case PAGE_NEPTUNE:
       return "NEPTUNE";
-    case PAGE_ABOUT:
-      return "ABOUT";
+    case PAGE_SYSTEM:
+      return "SYSTEM";
     default:
       return "SOLAR";
   }
@@ -142,34 +144,35 @@ void drawDottedLine(Display& d, int x0, int y0, int x1, int y1) {
 
 template <class Display>
 void renderClock(Display& d, const Snapshot& s) {
-  char line[12];
-  std::snprintf(line, sizeof(line), "%02d:%02d:%02d", s.hour, s.minute, s.second);
+  char line[8];
+  std::snprintf(line, sizeof(line), "%02d:%02d", s.hour, s.minute);
   d.setTextSize(1);
   d.setTextColor(kBlack, kWhite);
-  d.fillRect(147, 2, 50, 10, kWhite);
-  text(d, 148, 3, line);
+  d.fillRect(165, 2, 32, 10, kWhite);
+  text(d, 166, 3, line);
 }
 
 template <class Display>
-void renderHeader(Display& d, const Snapshot& s, int page, bool sleeping) {
+void renderHeader(Display& d, const Snapshot& s, int page, bool sleeping,
+                  bool showingHelp = false) {
   constexpr int rightEdge = 196;
   d.setTextColor(kBlack, kWhite);
   d.fillRect(0, 0, 200, 28, kWhite);
 
   d.setTextSize(2);
-  text(d, 4, 6, pageTitle(page));
+  text(d, 4, 6, (showingHelp && page == PAGE_SOLAR_DIAL) ? "ABOUT" : pageTitle(page));
   d.setTextSize(1);
 
   if (sleeping) {
-    d.fillRect(112, 1, 33, 11, kBlack);
+    d.fillRect(163, 1, 33, 11, kBlack);
     d.setTextColor(kWhite, kBlack);
-    text(d, 114, 3, "SLEEP");
+    text(d, 165, 3, "SLEEP");
     d.setTextColor(kBlack, kWhite);
   } else {
-    d.drawRect(112, 1, 33, 11, kBlack);
-    text(d, 114, 3, "AWAKE");
+    d.drawRect(129, 1, 33, 11, kBlack);
+    text(d, 131, 3, "AWAKE");
+    renderClock(d, s);
   }
-  renderClock(d, s);
 
   char line[16];
   std::snprintf(line, sizeof(line), "%04d-%02d-%02d", s.year, s.month, s.day);
@@ -178,7 +181,8 @@ void renderHeader(Display& d, const Snapshot& s, int page, bool sleeping) {
 }
 
 template <class Display>
-void renderFooter(Display& d, const Snapshot& s, int page, bool sleeping) {
+void renderFooter(Display& d, const Snapshot& s, int page, bool sleeping,
+                  bool showingHelp = false) {
   d.setTextSize(1);
   d.setTextColor(kBlack, kWhite);
   d.fillRect(0, 186, 200, 14, kWhite);
@@ -196,8 +200,10 @@ void renderFooter(Display& d, const Snapshot& s, int page, bool sleeping) {
     drawDownIcon(d, 11, 191);
     text(d, 19, 190, line);
 
+    const char* midLabel =
+        showingHelp ? "BACK" : ((page == PAGE_SOLAR_DIAL) ? "ABOUT" : "INFO");
     drawDotIcon(d, 60, 191);
-    text(d, 68, 190, page == PAGE_SOLAR_DIAL ? "ABOUT" : "HOME");
+    text(d, 68, 190, midLabel);
 
     drawPowerIcon(d, 114, 190);
     text(d, 124, 190, "SLEEP");
@@ -769,31 +775,435 @@ void renderNeptunePage(Display& d, const AstroCache& c) {
   renderGiantMetrics(d, det, true);
 }
 
+inline void formatUtcOffset(int tzOffsetMin, char* buf, size_t size) {
+  const char sign = tzOffsetMin < 0 ? '-' : '+';
+  const int absMin = tzOffsetMin < 0 ? -tzOffsetMin : tzOffsetMin;
+  std::snprintf(buf, size, "%c%02d:%02d", sign, absMin / 60, absMin % 60);
+}
+
+template <class Display>
+void drawTagIcon(Display& d, int x, int y) {
+  d.drawRect(x + 1, y, 5, 7, kBlack);
+  d.drawLine(x + 2, y + 2, x + 4, y + 2, kBlack);
+  d.drawLine(x + 2, y + 4, x + 3, y + 4, kBlack);
+}
+
+template <class Display>
+void drawChipIcon(Display& d, int x, int y) {
+  d.drawRect(x + 1, y + 1, 5, 5, kBlack);
+  d.drawPixel(x + 3, y + 3, kBlack);
+  d.drawPixel(x + 2, y, kBlack);
+  d.drawPixel(x + 4, y, kBlack);
+  d.drawPixel(x + 2, y + 6, kBlack);
+  d.drawPixel(x + 4, y + 6, kBlack);
+  d.drawPixel(x, y + 2, kBlack);
+  d.drawPixel(x, y + 4, kBlack);
+  d.drawPixel(x + 6, y + 2, kBlack);
+  d.drawPixel(x + 6, y + 4, kBlack);
+}
+
+template <class Display>
+void drawScreenIcon(Display& d, int x, int y) {
+  d.drawRect(x, y, 7, 5, kBlack);
+  d.drawPixel(x + 3, y + 5, kBlack);
+  d.drawLine(x + 1, y + 6, x + 5, y + 6, kBlack);
+  d.drawPixel(x + 2, y + 2, kBlack);
+  d.drawPixel(x + 4, y + 2, kBlack);
+}
+
+template <class Display>
+void drawClockIcon(Display& d, int x, int y) {
+  d.drawCircle(x + 3, y + 3, 3, kBlack);
+  d.drawLine(x + 3, y + 1, x + 3, y + 3, kBlack);
+  d.drawLine(x + 3, y + 3, x + 5, y + 3, kBlack);
+}
+
+template <class Display>
+void drawMiniBatIcon(Display& d, int x, int y) {
+  d.drawLine(x + 2, y, x + 4, y, kBlack);
+  d.drawRect(x + 1, y + 1, 5, 6, kBlack);
+  d.fillRect(x + 2, y + 4, 3, 2, kBlack);
+}
+
+template <class Display>
+void drawBoltIcon(Display& d, int x, int y) {
+  d.drawLine(x + 4, y, x + 1, y + 3, kBlack);
+  d.drawLine(x + 1, y + 3, x + 5, y + 3, kBlack);
+  d.drawLine(x + 5, y + 3, x + 2, y + 6, kBlack);
+}
+
+template <class Display>
+void drawMemIcon(Display& d, int x, int y) {
+  d.drawRect(x + 1, y, 5, 3, kBlack);
+  d.drawRect(x + 1, y + 4, 5, 3, kBlack);
+  d.drawPixel(x + 2, y + 1, kBlack);
+  d.drawPixel(x + 2, y + 5, kBlack);
+}
+
+template <class Display>
+void drawSolarEmblem(Display& d, int cx, int cy) {
+  d.fillCircle(cx, cy, 3, kBlack);
+  d.drawCircle(cx, cy, 8, kBlack);
+  d.drawCircle(cx, cy, 13, kBlack);
+  d.fillCircle(cx + 6, cy - 5, 2, kBlack);
+  d.fillCircle(cx - 10, cy + 8, 2, kBlack);
+}
+
+template <class Display>
+void renderSystemPage(Display& d, const Snapshot& s) {
+  char line[40];
+  char tz[8];
+  const char* ver = s.sys.version ? s.sys.version : "dev";
+  const char* bdate = s.sys.buildDate ? s.sys.buildDate : "unknown";
+  const char* chip = s.sys.chipModel ? s.sys.chipModel : "ESP32-PICO";
+  formatUtcOffset(s.tzOffsetMin, tz, sizeof(tz));
+
+  drawTagIcon(d, 5, 38);
+  std::snprintf(line, sizeof(line), "FW   %.8s (%.10s)", ver, bdate);
+  text(d, 16, 38, line);
+
+  drawChipIcon(d, 5, 58);
+  std::snprintf(line, sizeof(line), "MCU  %.14s %dMHz", chip, s.sys.cpuMHz);
+  text(d, 16, 58, line);
+
+  drawScreenIcon(d, 5, 78);
+  text(d, 16, 78, "EPD  200x200 1-BIT MONO");
+
+  drawClockIcon(d, 5, 98);
+  std::snprintf(line, sizeof(line), "RTC  BM8563 UTC%s", tz);
+  text(d, 16, 98, line);
+
+  drawMiniBatIcon(d, 5, 118);
+  std::snprintf(line, sizeof(line), "BAT  %dmV (~%d%%) ADC", s.millivolts, s.battery);
+  text(d, 16, 118, line);
+
+  drawBoltIcon(d, 5, 138);
+  std::snprintf(line, sizeof(line), "CHG  %s",
+                s.sys.hasChargeDetect ? (s.charging ? "CHARGING" : "DISCHARGING")
+                                      : "N/A (NO HW SENSE)");
+  text(d, 16, 138, line);
+
+  drawMemIcon(d, 5, 158);
+  std::snprintf(line, sizeof(line), "MEM  %dMB FLASH / %dKB RAM",
+                s.sys.flashMB, s.sys.freeHeapKB);
+  text(d, 16, 158, line);
+}
+
 template <class Display>
 void renderAboutPage(Display& d, const Snapshot& s) {
   char line[40];
   const char* ver = s.sys.version ? s.sys.version : "dev";
-  const char* chip = s.sys.chipModel ? s.sys.chipModel : "ESP32-PICO";
+  const char* bdate = s.sys.buildDate ? s.sys.buildDate : "unknown";
 
-  std::snprintf(line, sizeof(line), "FW   COREINK SOLAR %.10s", ver);
-  text(d, 4, 35, line);
-  std::snprintf(line, sizeof(line), "MCU  %.15s %dMHz", chip, s.sys.cpuMHz);
-  text(d, 4, 51, line);
-  text(d, 4, 67, "EPD  200x200 1-BIT MONO");
-  text(d, 4, 83, "RTC  BM8563 UTC+08:00");
-  std::snprintf(line, sizeof(line), "BAT  %dmV (~%d%%) ADC", s.millivolts, s.battery);
-  text(d, 4, 99, line);
-  std::snprintf(line, sizeof(line), "CHG  %s",
-                s.sys.hasChargeDetect ? (s.charging ? "CHARGING" : "DISCHARGING")
-                                      : "N/A (NO HW SENSE)");
-  text(d, 4, 115, line);
-  std::snprintf(line, sizeof(line), "MEM  %dMB FLASH / %dKB RAM",
-                s.sys.flashMB, s.sys.freeHeapKB);
-  text(d, 4, 131, line);
-  std::snprintf(line, sizeof(line), "WAKE %s",
-                s.sys.alarmWake ? "AUTO 00:00 ALARM" : "MANUAL PWR KEY");
-  text(d, 4, 147, line);
-  text(d, 4, 163, "MOD  JPL TAB1 1800-2050");
+  drawSolarEmblem(d, 18, 52);
+  std::snprintf(line, sizeof(line), "CoreInk Solar v%.10s", ver);
+  text(d, 36, 36, line);
+  std::snprintf(line, sizeof(line), "Build %.12s", bdate);
+  text(d, 36, 49, line);
+  text(d, 36, 62, "Design by Yebai Zhao");
+
+  drawDottedLine(d, 6, 77, 194, 77);
+  text(d, 6, 84, "DATA SOURCES");
+  text(d, 6, 97, "Orbits: NASA/JPL Table 1");
+  text(d, 6, 109, "  J2000 approx (1800-2050)");
+  text(d, 6, 121, "Moon: NASA LRO CGI Kit");
+
+  drawDottedLine(d, 6, 135, 194, 135);
+  text(d, 6, 142, "CREDITS & NOTICE");
+  text(d, 6, 155, "NASA data: Public Domain");
+  text(d, 6, 167, "Libs: M5Unified / M5GFX");
+}
+
+template <class Display>
+void renderSkyPage(Display& d, const AstroCache& c) {
+  constexpr int cx = 100;
+  constexpr int cy = 89;
+  constexpr int rOuter = 46;
+  constexpr double rad = 3.14159265358979323846 / 180.0;
+  constexpr int kPlanets[7] = {0, 1, 3, 4, 5, 6, 7};
+  constexpr int kRadii[7] = {15, 20, 25, 30, 34, 38, 42};
+  const SkyView& e = c.sky;
+
+  d.drawCircle(cx, cy, rOuter, kBlack);
+  for (int deg = 0; deg < 360; deg += 15) {
+    const double a = deg * rad;
+    const int r0 = (deg % 90 == 0) ? rOuter - 4 : rOuter - 2;
+    d.drawLine(std::lround(cx + r0 * std::cos(a)),
+               std::lround(cy - r0 * std::sin(a)),
+               std::lround(cx + rOuter * std::cos(a)),
+               std::lround(cy - rOuter * std::sin(a)), kBlack);
+  }
+  for (int sign : {-1, 1}) {
+    const double a = (90.0 + sign * 15.0) * rad;
+    for (int r = 9; r < rOuter - 2; r += 4) {
+      d.drawPixel(std::lround(cx + r * std::cos(a)),
+                  std::lround(cy - r * std::sin(a)), kBlack);
+    }
+  }
+
+  const Rect cardinalRects[4] = {
+      {91, 30, 18, 8},
+      {91, 139, 18, 8},
+      {24, 85, 18, 8},
+      {154, 85, 24, 8},
+  };
+  text(d, 91, 30, "SUN");
+  text(d, 91, 139, "OPP");
+  text(d, 24, 85, "EVE");
+  text(d, 154, 85, "MORN");
+
+  int px[7]{};
+  int py[7]{};
+  Rect labels[7]{};
+  for (int i = 0; i < 7; ++i) {
+    const int pIdx = kPlanets[i];
+    const double a = (90.0 + e.signedElongDeg[pIdx]) * rad;
+    const int r = kRadii[e.distRank[pIdx]];
+    px[i] = std::lround(cx + r * std::cos(a));
+    py[i] = std::lround(cy - r * std::sin(a));
+  }
+  for (int i = 0; i < 7; ++i) {
+    double best = 1e12;
+    Rect chosen{px[i] - 9, py[i] - 4, 18, 8};
+    for (int dx = -27; dx <= 18; dx += 3) {
+      for (int dy = -20; dy <= 16; dy += 3) {
+        const Rect candidate{px[i] + dx, py[i] + dy, 18, 8};
+        if (candidate.x < 10 || candidate.x + 18 > 190 ||
+            candidate.y < 32 || candidate.y + 8 > 147) {
+          continue;
+        }
+        double score = (dx + 9) * (dx + 9) + (dy + 4) * (dy + 4);
+        for (int k = 0; k < i; ++k) {
+          if (intersects(candidate, labels[k], 2)) {
+            score += 10000;
+          }
+        }
+        for (int k = 0; k < 7; ++k) {
+          const int mr = (kPlanets[k] == e.bestIdx) ? 5 : 3;
+          if (intersects(candidate,
+                         {px[k] - mr, py[k] - mr, 2 * mr + 1, 2 * mr + 1}, 1)) {
+            score += 10000;
+          }
+        }
+        if (intersects(candidate, {cx - 6, cy - 6, 13, 13}, 1)) {
+          score += 10000;
+        }
+        if (intersects(candidate, {cx - 5, cy - rOuter - 5, 11, 11}, 1)) {
+          score += 10000;
+        }
+        for (const Rect& cr : cardinalRects) {
+          if (intersects(candidate, cr, 2)) {
+            score += 10000;
+          }
+        }
+        if (score < best) {
+          best = score;
+          chosen = candidate;
+        }
+      }
+    }
+    labels[i] = chosen;
+  }
+
+  for (int i = 0; i < 7; ++i) {
+    d.drawLine(px[i], py[i], labels[i].x + 9, labels[i].y + 4, kBlack);
+  }
+  for (int i = 0; i < 7; ++i) {
+    d.fillRect(labels[i].x - 1, labels[i].y - 1, 20, 10, kWhite);
+    text(d, labels[i].x, labels[i].y, shortNames[kPlanets[i]]);
+  }
+
+  d.fillCircle(cx, cy - rOuter, 4, kWhite);
+  d.drawCircle(cx, cy - rOuter, 4, kBlack);
+  d.fillCircle(cx, cy - rOuter, 1, kBlack);
+
+  d.fillCircle(cx, cy, 2, kBlack);
+  d.drawCircle(cx, cy, 5, kBlack);
+
+  for (int i = 0; i < 7; ++i) {
+    d.fillCircle(px[i], py[i], 2, kBlack);
+    if (kPlanets[i] == e.bestIdx) {
+      d.drawCircle(px[i], py[i], 4, kBlack);
+    }
+  }
+
+  drawDottedLine(d, 6, 150, 194, 150);
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "NEAR %s %.2fAU",
+                shortNames[e.nearestIdx], e.nearestDistAU);
+  text(d, 6, 156, buf);
+  std::snprintf(buf, sizeof(buf), "SUN %.3fAU", e.sunDistAU);
+  textRight(d, 194, 156, buf);
+
+  std::snprintf(buf, sizeof(buf), "BEST %s %.1f%c",
+                shortNames[e.bestIdx], e.bestElongDeg,
+                e.bestEvening ? 'E' : 'W');
+  text(d, 6, 171, buf);
+  std::snprintf(buf, sizeof(buf), "SPD %.1fkm/s", e.speedKmS);
+  textRight(d, 194, 171, buf);
+}
+
+struct HelpRow {
+  const char* term;
+  const char* desc;
+};
+
+template <class Display>
+void renderHelpBody(Display& d, const char* subtitle, const HelpRow* rows, int count) {
+  d.fillRect(6, 31, 33, 11, kBlack);
+  d.setTextColor(kWhite, kBlack);
+  text(d, 8, 33, "GUIDE");
+  d.setTextColor(kBlack, kWhite);
+  text(d, 44, 33, subtitle);
+  drawDottedLine(d, 6, 45, 194, 45);
+
+  const int step = (count <= 6) ? 19 : (count == 7 ? 18 : (count == 8 ? 16 : 14));
+  constexpr int startY = 51;
+  for (int i = 0; i < count; ++i) {
+    const int y = startY + i * step;
+    text(d, 6, y, rows[i].term);
+    text(d, 48, y, rows[i].desc);
+  }
+}
+
+template <class Display>
+void renderHelp(Display& d, const Snapshot& s, int page) {
+  static constexpr HelpRow kSkyHelp[] = {
+      {"SUN", "Sun dir (+-15d glare)"},
+      {"OPP", "Opposite Sun (all night)"},
+      {"EVE", "East: visible after dusk"},
+      {"MORN", "West: visible pre-dawn"},
+      {"RING", "Order = Earth dist rank"},
+      {"NEAR", "Closest planet now (AU)"},
+      {"BEST", "Widest from Sun (ringed)"},
+      {"SPD", "Earth orbital speed"},
+  };
+  static constexpr HelpRow kPlanetsHelp[] = {
+      {"BODY", "Planet in orbit order"},
+      {"LON", "Ecliptic angle (0-360d)"},
+      {"SUN/AU", "Distance from Sun in AU"},
+      {"1 AU", "Avg Earth-Sun ~150M km"},
+      {"EARTH*", "Earth-Moon mass center"},
+      {"J2000", "NASA/JPL approx orbits"},
+  };
+  static constexpr HelpRow kInnerHelp[] = {
+      {"LON", "Angle around Sun (deg)"},
+      {"SUN", "Dist to Sun (AU)"},
+      {"GEO", "Dist to Earth (AU)"},
+      {"ELONG", "Angle from Sun (E/W)"},
+      {"ILLUM", "Lit disc fraction (%)"},
+      {"LIGHT", "Light travel to Earth"},
+      {"ORBIT", "Progress in planet year"},
+      {"PHASE", "Sun-planet-Earth angle"},
+      {"E / W", "Evening dusk / dawn sky"},
+  };
+  static constexpr HelpRow kMoonHelp[] = {
+      {"DISC", "3D NASA LRO craters map"},
+      {"ILLUM", "Lit face percent (0-100)"},
+      {"AGE", "Days since New Moon"},
+      {"DIST", "Earth-Moon center (km)"},
+      {"DIAM", "Apparent size (arcmin)"},
+      {"LAT", "Height off ecliptic (d)"},
+      {"TILT", "North pole tilt (deg)"},
+      {"WAX/W", "Waxing=grow Waning=fade"},
+  };
+  static constexpr HelpRow kJupiterHelp[] = {
+      {"IO/EU", "Io / Europa (moons)"},
+      {"GA/CA", "Ganymede / Callisto"},
+      {"DOT/O", "Solid=front Hollow=back"},
+      {"LON", "Angle around Sun (deg)"},
+      {"SUN", "Dist to Sun (AU)"},
+      {"GEO", "Dist to Earth (AU)"},
+      {"LIGHT", "Light time to Earth (m)"},
+      {"ELONG", "Angle from Sun (E/W)"},
+      {"ORBIT", "Orbit progress (11.9y)"},
+  };
+  static constexpr HelpRow kSaturnHelp[] = {
+      {"B +/-", "Ring tilt (+N/-S facing)"},
+      {"TI", "Titan (largest moon)"},
+      {"DOT/O", "Solid=front Hollow=back"},
+      {"LON", "Angle around Sun (deg)"},
+      {"SUN", "Dist to Sun (AU)"},
+      {"GEO", "Dist to Earth (AU)"},
+      {"LIGHT", "Light time to Earth (m)"},
+      {"ELONG", "Angle from Sun (E/W)"},
+      {"ORBIT", "Orbit progress (29.5y)"},
+  };
+  static constexpr HelpRow kUranusHelp[] = {
+      {"AXIS", "97.8d sideways spin axis"},
+      {"RING", "Faint dark ring plane"},
+      {"LON", "Angle around Sun (deg)"},
+      {"SUN", "Dist to Sun (AU)"},
+      {"GEO", "Dist to Earth (AU)"},
+      {"LIGHT", "Light time to Earth (h)"},
+      {"ELONG", "Angle from Sun (E/W)"},
+      {"ORBIT", "Orbit progress (84.0y)"},
+  };
+  static constexpr HelpRow kNeptuneHelp[] = {
+      {"TR", "Triton (retrograde moon)"},
+      {"DOT/O", "Solid=front Hollow=back"},
+      {"W / E", "West / East of Neptune"},
+      {"LON", "Angle around Sun (deg)"},
+      {"SUN", "Dist to Sun (AU)"},
+      {"GEO", "Dist to Earth (AU)"},
+      {"LIGHT", "Light time to Earth (h)"},
+      {"ELONG", "Angle from Sun (E/W)"},
+      {"ORBIT", "Orbit progress (165y)"},
+  };
+  static constexpr HelpRow kSystemHelp[] = {
+      {"FW", "Firmware ver & build"},
+      {"MCU", "ESP32 chip & CPU clock"},
+      {"EPD", "E-paper display spec"},
+      {"RTC", "Clock chip & saved TZ"},
+      {"BAT", "Voltage & est. charge"},
+      {"CHG", "No charge-sense pin"},
+      {"MEM", "Flash size & free RAM"},
+  };
+
+  d.fillScreen(kWhite);
+  d.setTextColor(kBlack, kWhite);
+  renderHeader(d, s, page, false, true);
+  switch (page) {
+    case PAGE_SOLAR_DIAL:
+      renderAboutPage(d, s);
+      break;
+    case PAGE_SKY:
+      renderHelpBody(d, "Planets from Earth", kSkyHelp, 8);
+      break;
+    case PAGE_PLANET_TABLE:
+      renderHelpBody(d, "All 8 planets snapshot", kPlanetsHelp, 6);
+      break;
+    case PAGE_MERCURY:
+      renderHelpBody(d, "Mercury orbit & phase", kInnerHelp, 9);
+      break;
+    case PAGE_VENUS:
+      renderHelpBody(d, "Venus orbit & phase", kInnerHelp, 9);
+      break;
+    case PAGE_EARTH_MOON:
+      renderHelpBody(d, "Lunar phase & geometry", kMoonHelp, 8);
+      break;
+    case PAGE_MARS:
+      renderHelpBody(d, "Mars orbit & phase", kInnerHelp, 9);
+      break;
+    case PAGE_JUPITER:
+      renderHelpBody(d, "Jupiter & 4 big moons", kJupiterHelp, 9);
+      break;
+    case PAGE_SATURN:
+      renderHelpBody(d, "Saturn rings & Titan", kSaturnHelp, 9);
+      break;
+    case PAGE_URANUS:
+      renderHelpBody(d, "Uranus sideways axis", kUranusHelp, 8);
+      break;
+    case PAGE_NEPTUNE:
+      renderHelpBody(d, "Neptune & Triton", kNeptuneHelp, 9);
+      break;
+    case PAGE_SYSTEM:
+      renderHelpBody(d, "Device hardware status", kSystemHelp, 7);
+      break;
+    default:
+      break;
+  }
+  renderFooter(d, s, page, false, true);
 }
 
 template <class Display>
@@ -804,6 +1214,9 @@ void render(Display& d, const Snapshot& s, const AstroCache& c, int page) {
   switch (page) {
     case PAGE_SOLAR_DIAL:
       renderSolarDialPage(d, c);
+      break;
+    case PAGE_SKY:
+      renderSkyPage(d, c);
       break;
     case PAGE_PLANET_TABLE:
       renderPlanetTablePage(d, c);
@@ -832,8 +1245,8 @@ void render(Display& d, const Snapshot& s, const AstroCache& c, int page) {
     case PAGE_NEPTUNE:
       renderNeptunePage(d, c);
       break;
-    case PAGE_ABOUT:
-      renderAboutPage(d, s);
+    case PAGE_SYSTEM:
+      renderSystemPage(d, s);
       break;
     default:
       break;

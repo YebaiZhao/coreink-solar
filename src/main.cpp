@@ -9,6 +9,10 @@
 #define COREINK_SOLAR_VERSION "dev"
 #endif
 
+#ifndef COREINK_BUILD_DATE
+#define COREINK_BUILD_DATE __DATE__
+#endif
+
 namespace {
 Preferences settings;
 constexpr uint32_t kBrowseMs = 30000;
@@ -17,6 +21,7 @@ solar::Snapshot clockSnapshot{};
 solar::AstroCache astroCache{};
 int page = solar::PAGE_SOLAR_DIAL;
 int savedPage = solar::PAGE_SOLAR_DIAL;
+bool showingHelp = false;
 uint32_t lastInteraction = 0;
 uint32_t lastClockPoll = 0;
 
@@ -46,8 +51,45 @@ bool setTimeFromSerial() {
   Serial.setTimeout(1000);
   String line = Serial.readStringUntil('\n');
   int y, mo, d, h, mi, s;
-  if (sscanf(line.c_str(), "SET %d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &s) != 6) {
+  int consumed = 0;
+  if (sscanf(line.c_str(), "SET %d-%d-%d %d:%d:%d%n", &y, &mo, &d, &h, &mi, &s, &consumed) != 6) {
     return false;
+  }
+  int parsedTzMin = snapshot.tzOffsetMin;
+  const char* rest = line.c_str() + consumed;
+  while (*rest == ' ' || *rest == '\t' || *rest == '\r') {
+    ++rest;
+  }
+  if (*rest != '\0') {
+    if (*rest == 'Z' || *rest == 'z') {
+      parsedTzMin = 0;
+      ++rest;
+    } else if ((*rest == '+' || *rest == '-') && rest[1] >= '0' && rest[1] <= '9') {
+      const int sign = (*rest == '-') ? -1 : 1;
+      int tzh = 0, tzm = 0;
+      int tzConsumed = 0;
+      if (sscanf(rest + 1, "%2d:%2d%n", &tzh, &tzm, &tzConsumed) != 2 ||
+          tzh < 0 || tzm < 0 || tzm > 59) {
+        Serial.println("ERROR invalid timezone");
+        return false;
+      }
+      parsedTzMin = sign * (tzh * 60 + tzm);
+      if (parsedTzMin < -720 || parsedTzMin > 840) {
+        Serial.println("ERROR invalid timezone");
+        return false;
+      }
+      rest += 1 + tzConsumed;
+    } else {
+      Serial.println("ERROR invalid timezone");
+      return false;
+    }
+    while (*rest == ' ' || *rest == '\t' || *rest == '\r') {
+      ++rest;
+    }
+    if (*rest != '\0') {
+      Serial.println("ERROR invalid command");
+      return false;
+    }
   }
   tm value = {};
   value.tm_year = y - 1900;
@@ -67,8 +109,12 @@ bool setTimeFromSerial() {
   }
   value.tm_wday = normalized.tm_wday;
   M5.Rtc.setDateTime(&value);
+  snapshot.tzOffsetMin = parsedTzMin;
+  settings.putShort("tz-min", static_cast<int16_t>(parsedTzMin));
   settings.putBool("clock-set", true);
-  Serial.println("TIME SET UTC+08:00");
+  char tz[8];
+  solar::formatUtcOffset(parsedTzMin, tz, sizeof(tz));
+  Serial.printf("TIME SET UTC%s\n", tz);
   return true;
 }
 
@@ -92,13 +138,18 @@ void refresh(bool initial = false) {
     astroCache.invalidate();
   }
 
-  const bool calculated = solar::ensurePageData(snapshot, astroCache, page);
+  const bool calculated =
+      showingHelp ? false : solar::ensurePageData(snapshot, astroCache, page);
   clockSnapshot = snapshot;
 
   M5.Display.setEpdMode(initial ? epd_mode_t::epd_quality : epd_mode_t::epd_fast);
   const uint32_t renderStartMs = millis();
   M5.Display.startWrite();
-  solar::render(M5.Display, snapshot, astroCache, page);
+  if (showingHelp) {
+    solar::renderHelp(M5.Display, snapshot, page);
+  } else {
+    solar::render(M5.Display, snapshot, astroCache, page);
+  }
   M5.Display.endWrite();
   const uint32_t renderMs = millis() - renderStartMs;
   M5.Display.display(0, 0, 200, 200);
@@ -110,19 +161,21 @@ void refresh(bool initial = false) {
     M5.Display.display(0, 0, 200, 200);
     M5.Display.waitDisplay();
   }
+  char tz[8];
+  solar::formatUtcOffset(snapshot.tzOffsetMin, tz, sizeof(tz));
   Serial.printf(
-      "PAGE %d (%s) mode=%s calc=%s render=%lums %04d-%02d-%02d %02d:%02d:%02d +08:00 %dmV ~%d%%\n",
+      "PAGE %d (%s) mode=%s calc=%s render=%lums %04d-%02d-%02d %02d:%02d:%02d %s %dmV ~%d%%\n",
       page + 1, solar::pageTitle(page),
       initial ? "initial-quality" : "fast",
       calculated ? "yes" : "cached",
       static_cast<unsigned long>(renderMs),
       snapshot.year, snapshot.month, snapshot.day,
       snapshot.hour, snapshot.minute, snapshot.second,
-      snapshot.millivolts, snapshot.battery);
+      tz, snapshot.millivolts, snapshot.battery);
 }
 
 void updateClock() {
-  if (millis() - lastClockPoll < 100) {
+  if (millis() - lastClockPoll < 500) {
     return;
   }
   lastClockPoll = millis();
@@ -131,8 +184,7 @@ void updateClock() {
       clockSnapshot.month == now.date.month &&
       clockSnapshot.day == now.date.date &&
       clockSnapshot.hour == now.time.hours &&
-      clockSnapshot.minute == now.time.minutes &&
-      clockSnapshot.second == now.time.seconds) {
+      clockSnapshot.minute == now.time.minutes) {
     return;
   }
   const bool dateChanged =
@@ -149,19 +201,19 @@ void updateClock() {
   M5.Display.setEpdMode(epd_mode_t::epd_fast);
   M5.Display.startWrite();
   if (dateChanged) {
-    solar::renderHeader(M5.Display, clockSnapshot, page, false);
+    solar::renderHeader(M5.Display, clockSnapshot, page, false, showingHelp);
     M5.Display.endWrite();
     M5.Display.display(0, 0, 200, 28);
   } else {
     solar::renderClock(M5.Display, clockSnapshot);
     M5.Display.endWrite();
-    M5.Display.display(147, 2, 50, 10);
+    M5.Display.display(165, 2, 32, 10);
   }
   // Do not reset lastInteraction: clock ticks must never extend the browse window.
   Serial.printf(
-      "CLOCK %02d:%02d:%02d region=%s\n",
-      clockSnapshot.hour, clockSnapshot.minute, clockSnapshot.second,
-      dateChanged ? "header" : "147x2+50x10");
+      "CLOCK %02d:%02d region=%s\n",
+      clockSnapshot.hour, clockSnapshot.minute,
+      dateChanged ? "header" : "165x2+32x10");
 }
 
 void shutdown() {
@@ -170,12 +222,23 @@ void shutdown() {
   }
   // Leave an explicit retained state before the panel and main power shut down.
   M5.Display.setEpdMode(epd_mode_t::epd_fast);
-  M5.Display.startWrite();
-  solar::renderHeader(M5.Display, clockSnapshot, page, true);
-  solar::renderFooter(M5.Display, snapshot, page, true);
-  M5.Display.endWrite();
-  M5.Display.display(0, 0, 200, 28);
-  M5.Display.display(0, 186, 200, 14);
+  if (showingHelp) {
+    showingHelp = false;
+    solar::ensurePageData(snapshot, astroCache, page);
+    M5.Display.startWrite();
+    solar::render(M5.Display, snapshot, astroCache, page);
+    solar::renderHeader(M5.Display, clockSnapshot, page, true);
+    solar::renderFooter(M5.Display, snapshot, page, true);
+    M5.Display.endWrite();
+    M5.Display.display(0, 0, 200, 200);
+  } else {
+    M5.Display.startWrite();
+    solar::renderHeader(M5.Display, clockSnapshot, page, true);
+    solar::renderFooter(M5.Display, snapshot, page, true);
+    M5.Display.endWrite();
+    M5.Display.display(0, 0, 200, 28);
+    M5.Display.display(0, 186, 200, 14);
+  }
   M5.Display.waitDisplay();
   Serial.printf(
       "SLEEP page=%d LAST=%02d:%02d:%02d; chrome-only fast refresh complete\n",
@@ -197,13 +260,22 @@ void shutdown() {
   tomorrow.tm_mday = now.date.date + 1;
   mktime(&tomorrow);
   m5::rtc_date_t next(tomorrow.tm_year + 1900, tomorrow.tm_mon + 1, tomorrow.tm_mday);
-  Serial.printf("SHUTDOWN next %04d-%02d-%02d 00:00 +08:00\n", next.year, next.month, next.date);
+  char tz[8];
+  solar::formatUtcOffset(snapshot.tzOffsetMin, tz, sizeof(tz));
+  Serial.printf("SHUTDOWN next %04d-%02d-%02d 00:00 %s\n", next.year, next.month, next.date, tz);
   Serial.flush();
 
-  // Disable and discharge the EPD analog HV booster before timerSleep() calls
-  // M5.Display.sleep() (which skips master activation on D67), preventing border graying.
+  // Power down the EPD analog HV booster cleanly and wait for BUSY to clear
+  // before timerSleep() cuts power.
   M5.Display.powerSaveOn();
+  for (int i = 0; i < 20; ++i) {
+    if (M5.Display.displayBusy()) {
+      break;
+    }
+    delay(1);
+  }
   M5.Display.waitDisplay();
+  delay(100);
 
 #ifdef STANDBY_TEST_SECONDS
   M5.Power.timerSleep(STANDBY_TEST_SECONDS);
@@ -242,12 +314,15 @@ void setup() {
     message("RTC / NVS ERROR", "Cannot run");
     M5.Power.powerOff();
   }
+  const int16_t storedTz = settings.getShort("tz-min", solar::kDefaultTzOffsetMin);
+  snapshot.tzOffsetMin =
+      (storedTz >= -720 && storedTz <= 840) ? storedTz : solar::kDefaultTzOffsetMin;
   const bool alarmWake = M5.Rtc.getIRQstatus();
   M5.Rtc.disableIRQ();
   M5.Rtc.clearIRQ();
   if (!settings.getBool("clock-set", false) || M5.Rtc.getVoltLow() || digitalRead(5) == LOW) {
     message("SET CLOCK / USB", "Waiting for host");
-    Serial.println("READY SET YYYY-MM-DD HH:MM:SS (UTC+08:00)");
+    Serial.println("READY SET YYYY-MM-DD HH:MM:SS [+HH:MM|-HH:MM|Z]");
     bool synced = false;
     uint32_t start = millis();
     while (millis() - start < 120000 && !synced) {
@@ -274,6 +349,7 @@ void setup() {
 
   snapshot.charging = false;
   snapshot.sys.version = COREINK_SOLAR_VERSION;
+  snapshot.sys.buildDate = COREINK_BUILD_DATE;
   snapshot.sys.chipModel = ESP.getChipModel();
   snapshot.sys.cpuMHz = static_cast<int>(ESP.getCpuFreqMHz());
   snapshot.sys.flashMB = static_cast<int>(ESP.getFlashChipSize() / (1024 * 1024));
@@ -293,21 +369,23 @@ void setup() {
   }
   M5.update();
   lastInteraction = millis();
-  Serial.println("BROWSE 30s; UP/DOWN pages, MID home/about, PWR sleep");
+  Serial.println("BROWSE 30s; UP/DOWN pages, MID about/info, PWR sleep");
 }
 
 void loop() {
   M5.update();
   if (M5.BtnA.wasPressed()) {
+    showingHelp = false;
     page = (page + solar::kPageCount - 1) % solar::kPageCount;
     refresh();
     lastInteraction = millis();
   } else if (M5.BtnC.wasPressed()) {
+    showingHelp = false;
     page = (page + 1) % solar::kPageCount;
     refresh();
     lastInteraction = millis();
   } else if (M5.BtnB.wasPressed()) {
-    page = (page == solar::PAGE_SOLAR_DIAL) ? solar::PAGE_ABOUT : solar::PAGE_SOLAR_DIAL;
+    showingHelp = !showingHelp;
     refresh();
     lastInteraction = millis();
   }
