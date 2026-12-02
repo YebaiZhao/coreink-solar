@@ -200,6 +200,11 @@ void shutdown() {
   Serial.printf("SHUTDOWN next %04d-%02d-%02d 00:00 +08:00\n", next.year, next.month, next.date);
   Serial.flush();
 
+  // Disable and discharge the EPD analog HV booster before timerSleep() calls
+  // M5.Display.sleep() (which skips master activation on D67), preventing border graying.
+  M5.Display.powerSaveOn();
+  M5.Display.waitDisplay();
+
 #ifdef STANDBY_TEST_SECONDS
   M5.Power.timerSleep(STANDBY_TEST_SECONDS);
 #else
