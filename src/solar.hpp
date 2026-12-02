@@ -396,6 +396,11 @@ inline const float* moonAlbedoLut() {
 
 template <class Display>
 void renderDetailedMoon(Display& d, int cx, int cy, int r, const MoonData& m) {
+  constexpr float kBaseDark = 0.16f;
+  constexpr float kTermLow = -0.20f;
+  constexpr float kTermInvSpan = 1.0f / 0.58f;
+  constexpr float kSlopeMix = 0.38f;
+
   const float* albedoLut = moonAlbedoLut();
   const float chi = static_cast<float>(m.brightLimbDeg * rad);
   const float phase = static_cast<float>(m.phaseAngleDeg * rad);
@@ -414,75 +419,29 @@ void renderDetailedMoon(Display& d, int cx, int cy, int r, const MoonData& m) {
   const int width = 2 * r + 1;
   const int r2Max = r * r;
 
-  float errBuf[2][108];
-  float nzBuf[2][108];
-  bool litBuf[2][108];
-  uint8_t rowBlack[108];
-
+  float errBuf[2][108]{};
+  uint8_t rowBlack[108]{};
   float* errCur = errBuf[0];
   float* errNxt = errBuf[1];
-  float* nzCur = nzBuf[0];
-  float* nzNxt = nzBuf[1];
-  bool* litCur = litBuf[0];
-  bool* litNxt = litBuf[1];
-
-  auto prepareRow = [&](int row, float* nzRow, bool* litRow, int& cMin, int& cMax) {
-    if (row < 0 || row >= width) {
-      cMin = 1;
-      cMax = 0;
-      std::fill(litRow, litRow + width, false);
-      return;
-    }
-    const int dy = row - r;
-    const int xSpan = static_cast<int>(std::sqrt(static_cast<float>(r2Max - dy * dy)));
-    cMin = r - xSpan;
-    cMax = r + xSpan;
-    for (int col = 0; col < cMin; ++col) {
-      litRow[col] = false;
-    }
-    for (int col = cMax + 1; col < width; ++col) {
-      litRow[col] = false;
-    }
-    const float ny = dy * invR;
-    const float nyTerm = 1.0f - ny * ny;
-    const float yLight = ny * ly;
-    for (int col = cMin; col <= cMax; ++col) {
-      const float nx = (col - r) * invR;
-      const float z2 = nyTerm - nx * nx;
-      const float nz = (z2 > 0.0f) ? std::sqrt(z2) : 0.0f;
-      nzRow[col] = nz;
-      litRow[col] = (nx * lx + yLight + nz * lz) > 0.0f;
-    }
-  };
-
-  std::fill(errCur, errCur + width, 0.0f);
-  int cMinCur = 1;
-  int cMaxCur = 0;
-  prepareRow(0, nzCur, litCur, cMinCur, cMaxCur);
 
   for (int row = 0; row < width; ++row) {
     const int dy = row - r;
-    int cMinNxt = 1;
-    int cMaxNxt = 0;
-    prepareRow(row + 1, nzNxt, litNxt, cMinNxt, cMaxNxt);
-    if (cMinNxt <= cMaxNxt) {
-      std::fill(errNxt + cMinNxt, errNxt + cMaxNxt + 1, 0.0f);
-    }
+    const int xSpan = static_cast<int>(std::sqrt(static_cast<float>(r2Max - dy * dy)));
+    const int cMin = r - xSpan;
+    const int cMax = r + xSpan;
+    std::fill(errNxt, errNxt + width, 0.0f);
 
     const float ny = dy * invR;
+    const float nyTerm = 1.0f - ny * ny;
     const float yLight = ny * ly;
     const int dir = (row & 1) ? -1 : 1;
-    const int startCol = (dir > 0) ? cMinCur : cMaxCur;
-    const int endCol = (dir > 0) ? (cMaxCur + 1) : (cMinCur - 1);
+    const int startCol = (dir > 0) ? cMin : cMax;
+    const int endCol = (dir > 0) ? (cMax + 1) : (cMin - 1);
 
     for (int col = startCol; col != endCol; col += dir) {
-      if (!litCur[col]) {
-        rowBlack[col] = 1;
-        continue;
-      }
-
       const float nx = (col - r) * invR;
-      const float nz = nzCur[col];
+      const float z2 = nyTerm - nx * nx;
+      const float nz = (z2 > 0.0f) ? std::sqrt(z2) : 0.0f;
       const float ndotl0 = nx * lx + yLight + nz * lz;
 
       const float u = nx * cosP - ny * sinP;
@@ -495,14 +454,10 @@ void renderDetailedMoon(Display& d, int cx, int cy, int r, const MoonData& m) {
       const float wy = fy - iy0;
 
       const int idx00 = iy0 * kMoonMapSize + ix0;
-      const int idx10 = idx00 + 1;
-      const int idx01 = idx00 + kMoonMapSize;
-      const int idx11 = idx01 + 1;
-
       const float a00 = static_cast<float>(kMoonAlbedo[idx00]);
-      const float a10 = static_cast<float>(kMoonAlbedo[idx10]);
-      const float a01 = static_cast<float>(kMoonAlbedo[idx01]);
-      const float a11 = static_cast<float>(kMoonAlbedo[idx11]);
+      const float a10 = static_cast<float>(kMoonAlbedo[idx00 + 1]);
+      const float a01 = static_cast<float>(kMoonAlbedo[idx00 + kMoonMapSize]);
+      const float a11 = static_cast<float>(kMoonAlbedo[idx00 + kMoonMapSize + 1]);
       const float aTop = a00 + (a10 - a00) * wx;
       const float aBot = a01 + (a11 - a01) * wx;
       const int albedoIdx = static_cast<int>(aTop + (aBot - aTop) * wy + 0.5f);
@@ -520,9 +475,18 @@ void renderDetailedMoon(Display& d, int cx, int cy, int r, const MoonData& m) {
       const float invLen = 1.0f / std::sqrt(px * px + py * py + nz * nz);
       const float ndotl = (px * lx + py * ly + nz * lz) * invLen;
 
-      const float ls = std::min(1.0f, (1.65f * ndotl0 + 0.18f) / (ndotl0 + 0.28f * nz + 0.18f));
-      const float relief = clampf((ndotl + 0.08f) / (ndotl0 + 0.08f), 0.38f, 1.45f);
-      const float target = clampf(albedoLut[albedoIdx] * ls * relief, 0.0f, 1.0f);
+      // Blend continuously across the terminator with Earthshine on the night side.
+      const float eff = ndotl0 + kSlopeMix * (ndotl - ndotl0);
+      const float t = clampf((eff - kTermLow) * kTermInvSpan, 0.0f, 1.0f);
+      const float softTerm = t * t * (3.0f - 2.0f * t);
+
+      const float ndPos = std::max(0.0f, ndotl0);
+      const float reliefDay = clampf((ndotl + 0.15f) / (ndPos + 0.15f), 0.45f, 1.38f);
+      const float dayShade =
+          clampf(0.86f + 0.14f * ndPos / (ndPos + 0.25f * nz + 0.05f), 0.82f, 1.0f) * reliefDay;
+      const float dayTarget = clampf(albedoLut[albedoIdx] * dayShade, 0.0f, 1.0f);
+      const float nightTarget = kBaseDark * (0.55f + 0.45f * (albedoIdx / 255.0f));
+      const float target = nightTarget + (dayTarget - nightTarget) * softTerm;
 
       const float sample = clampf(target + errCur[col], 0.0f, 1.0f);
       const bool isWhite = sample >= 0.5f;
@@ -531,38 +495,32 @@ void renderDetailedMoon(Display& d, int cx, int cy, int r, const MoonData& m) {
 
       const int cFwd = col + dir;
       const int cBack = col - dir;
-      if (cFwd >= cMinCur && cFwd <= cMaxCur && litCur[cFwd]) {
+      if (cFwd >= cMin && cFwd <= cMax) {
         errCur[cFwd] += err * (7.0f / 16.0f);
       }
-      if (cBack >= cMinNxt && cBack <= cMaxNxt && litNxt[cBack]) {
+      if (cBack >= 0 && cBack < width) {
         errNxt[cBack] += err * (3.0f / 16.0f);
       }
-      if (col >= cMinNxt && col <= cMaxNxt && litNxt[col]) {
-        errNxt[col] += err * (5.0f / 16.0f);
-      }
-      if (cFwd >= cMinNxt && cFwd <= cMaxNxt && litNxt[cFwd]) {
+      errNxt[col] += err * (5.0f / 16.0f);
+      if (cFwd >= 0 && cFwd < width) {
         errNxt[cFwd] += err * (1.0f / 16.0f);
       }
     }
 
-    int col = cMinCur;
-    while (col <= cMaxCur) {
+    int col = cMin;
+    while (col <= cMax) {
       if (!rowBlack[col]) {
         ++col;
         continue;
       }
       const int runStart = col;
-      while (col <= cMaxCur && rowBlack[col]) {
+      while (col <= cMax && rowBlack[col]) {
         ++col;
       }
       d.fillRect(cx - r + runStart, cy + dy, col - runStart, 1, kBlack);
     }
 
     std::swap(errCur, errNxt);
-    std::swap(nzCur, nzNxt);
-    std::swap(litCur, litNxt);
-    cMinCur = cMinNxt;
-    cMaxCur = cMaxNxt;
   }
   d.drawCircle(cx, cy, r, kBlack);
 }
