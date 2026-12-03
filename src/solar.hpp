@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "cn_font.hpp"
 #include "ephemeris.hpp"
 #include "moon_map.hpp"
 
@@ -11,7 +12,37 @@ namespace solar {
 constexpr int kBlack = 0;
 constexpr int kWhite = 0xffff;
 
-inline const char* pageTitle(int page) {
+inline const char* pageTitle(int page, uint8_t lang = LANG_EN) {
+  if (lang == LANG_ZH) {
+    switch (page) {
+      case PAGE_SOLAR_DIAL:
+        return "太阳系";
+      case PAGE_SKY:
+        return "天象";
+      case PAGE_PLANET_TABLE:
+        return "行星表";
+      case PAGE_MERCURY:
+        return "水星";
+      case PAGE_VENUS:
+        return "金星";
+      case PAGE_EARTH_MOON:
+        return "月球";
+      case PAGE_MARS:
+        return "火星";
+      case PAGE_JUPITER:
+        return "木星";
+      case PAGE_SATURN:
+        return "土星";
+      case PAGE_URANUS:
+        return "天王星";
+      case PAGE_NEPTUNE:
+        return "海王星";
+      case PAGE_SYSTEM:
+        return "系统";
+      default:
+        return "太阳系";
+    }
+  }
   switch (page) {
     case PAGE_SOLAR_DIAL:
       return "SOLAR";
@@ -40,6 +71,78 @@ inline const char* pageTitle(int page) {
     default:
       return "SOLAR";
   }
+}
+
+inline uint32_t nextUtf8(const char*& p) {
+  const uint8_t c = static_cast<uint8_t>(*p);
+  if (c == 0) {
+    return 0;
+  }
+  ++p;
+  if (c < 0x80) {
+    return c;
+  }
+  if ((c & 0xE0) == 0xC0 && p[0]) {
+    const uint32_t b1 = static_cast<uint8_t>(*p++);
+    return ((c & 0x1Fu) << 6) | (b1 & 0x3Fu);
+  }
+  if ((c & 0xF0) == 0xE0 && p[0] && p[1]) {
+    const uint32_t b1 = static_cast<uint8_t>(*p++);
+    const uint32_t b2 = static_cast<uint8_t>(*p++);
+    return ((c & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
+  }
+  if ((c & 0xF8) == 0xF0 && p[0] && p[1] && p[2]) {
+    const uint32_t b1 = static_cast<uint8_t>(*p++);
+    const uint32_t b2 = static_cast<uint8_t>(*p++);
+    const uint32_t b3 = static_cast<uint8_t>(*p++);
+    return ((c & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) |
+           (b3 & 0x3Fu);
+  }
+  return '?';
+}
+
+inline int measureZhWidth(const char* s, int scale = 1) {
+  int w = 0;
+  while (const uint32_t cp = nextUtf8(s)) {
+    const CnGlyph* g = findCnGlyph(cp);
+    w += (g ? g->width : 6) * scale;
+  }
+  return w;
+}
+
+template <class Display>
+void drawZhText(Display& d, int x, int y, const char* s, int scale = 1,
+                int fg = kBlack) {
+  int cx = x;
+  while (const uint32_t cp = nextUtf8(s)) {
+    const CnGlyph* g = findCnGlyph(cp);
+    if (!g) {
+      cx += 6 * scale;
+      continue;
+    }
+    for (int py = 0; py < 12; ++py) {
+      const uint16_t row = g->rows[py];
+      if (!row) {
+        continue;
+      }
+      for (int px = 0; px < g->width; ++px) {
+        if (row & (0x8000u >> px)) {
+          if (scale == 1) {
+            d.drawPixel(cx + px, y + py, fg);
+          } else {
+            d.fillRect(cx + px * scale, y + py * scale, scale, scale, fg);
+          }
+        }
+      }
+    }
+    cx += g->width * scale;
+  }
+}
+
+template <class Display>
+void drawZhRight(Display& d, int rightEdge, int y, const char* s,
+                 int scale = 1, int fg = kBlack) {
+  drawZhText(d, rightEdge - measureZhWidth(s, scale), y, s, scale, fg);
 }
 
 struct Rect {
@@ -156,63 +259,110 @@ template <class Display>
 void renderHeader(Display& d, const Snapshot& s, int page, bool sleeping,
                   bool showingHelp = false) {
   constexpr int rightEdge = 196;
+  const bool zh = (s.lang == LANG_ZH);
   d.setTextColor(kBlack, kWhite);
-  d.fillRect(0, 0, 200, 28, kWhite);
+  d.fillRect(0, 0, 200, 29, kWhite);
 
-  d.setTextSize(2);
-  text(d, 4, 6, (showingHelp && page == PAGE_SOLAR_DIAL) ? "ABOUT" : pageTitle(page));
-  d.setTextSize(1);
-
-  if (sleeping) {
-    d.fillRect(163, 1, 33, 11, kBlack);
-    d.setTextColor(kWhite, kBlack);
-    text(d, 165, 3, "SLEEP");
-    d.setTextColor(kBlack, kWhite);
+  const char* title = (showingHelp && page == PAGE_SOLAR_DIAL)
+                          ? (zh ? "关于" : "ABOUT")
+                          : pageTitle(page, s.lang);
+  if (zh) {
+    drawZhText(d, 4, 1, title, 2, kBlack);
+    if (sleeping) {
+      d.fillRect(166, 0, 30, 14, kBlack);
+      drawZhText(d, 169, 1, "休眠", 1, kWhite);
+    } else {
+      d.drawRect(134, 0, 28, 14, kBlack);
+      drawZhText(d, 136, 1, "唤醒", 1, kBlack);
+      renderClock(d, s);
+    }
   } else {
-    d.drawRect(129, 1, 33, 11, kBlack);
-    text(d, 131, 3, "AWAKE");
-    renderClock(d, s);
+    d.setTextSize(2);
+    text(d, 4, 6, title);
+    d.setTextSize(1);
+    if (sleeping) {
+      d.fillRect(163, 1, 33, 11, kBlack);
+      d.setTextColor(kWhite, kBlack);
+      text(d, 165, 3, "SLEEP");
+      d.setTextColor(kBlack, kWhite);
+    } else {
+      d.drawRect(129, 1, 33, 11, kBlack);
+      text(d, 131, 3, "AWAKE");
+      renderClock(d, s);
+    }
   }
 
   char line[16];
   std::snprintf(line, sizeof(line), "%04d-%02d-%02d", s.year, s.month, s.day);
-  textRight(d, rightEdge, 16, line);
-  d.drawLine(4, 27, 195, 27, kBlack);
+  textRight(d, rightEdge, 17, line);
+  d.drawLine(4, 28, 195, 28, kBlack);
 }
 
 template <class Display>
 void renderFooter(Display& d, const Snapshot& s, int page, bool sleeping,
                   bool showingHelp = false) {
+  const bool zh = (s.lang == LANG_ZH);
   d.setTextSize(1);
   d.setTextColor(kBlack, kWhite);
-  d.fillRect(0, 186, 200, 14, kWhite);
-  d.drawLine(4, 186, 195, 186, kBlack);
+  d.fillRect(0, 184, 200, 16, kWhite);
+  d.drawLine(4, 184, 195, 184, kBlack);
 
   char line[16];
   std::snprintf(line, sizeof(line), "%d/%d", page + 1, kPageCount);
 
   if (sleeping) {
-    drawPowerIcon(d, 4, 190);
-    text(d, 14, 190, "PWR TO WAKE");
-    textRight(d, 168, 190, line);
+    drawPowerIcon(d, 4, 189);
+    if (zh) {
+      drawZhText(d, 14, 187, "按侧键唤醒", 1, kBlack);
+    } else {
+      text(d, 14, 189, "PWR TO WAKE");
+    }
+    textRight(d, 168, 189, line);
   } else {
-    drawUpIcon(d, 4, 191);
-    drawDownIcon(d, 11, 191);
-    text(d, 19, 190, line);
+    drawUpIcon(d, 4, 190);
+    drawDownIcon(d, 11, 190);
+    text(d, 19, 189, line);
 
-    const char* midLabel =
-        showingHelp ? "BACK" : ((page == PAGE_SOLAR_DIAL) ? "ABOUT" : "INFO");
-    drawDotIcon(d, 60, 191);
-    text(d, 68, 190, midLabel);
-
-    drawPowerIcon(d, 114, 190);
-    text(d, 124, 190, "SLEEP");
+    if (zh) {
+      const char* midZh =
+          (page == PAGE_SYSTEM)
+              ? "语言"
+              : (showingHelp ? "返回"
+                             : ((page == PAGE_SOLAR_DIAL) ? "关于" : "说明"));
+      drawDotIcon(d, 58, 190);
+      drawZhText(d, 66, 187, midZh, 1, kBlack);
+      drawPowerIcon(d, 108, 189);
+      drawZhText(d, 118, 187, "休眠", 1, kBlack);
+    } else {
+      const char* midLabel =
+          (page == PAGE_SYSTEM)
+              ? "LANG"
+              : (showingHelp ? "BACK"
+                             : ((page == PAGE_SOLAR_DIAL) ? "ABOUT" : "INFO"));
+      drawDotIcon(d, 60, 190);
+      text(d, 68, 189, midLabel);
+      drawPowerIcon(d, 114, 189);
+      text(d, 124, 189, "SLEEP");
+    }
   }
-  drawBatteryIcon(d, 178, 190, s.battery, s.charging);
+  drawBatteryIcon(d, 178, 189, s.battery, s.charging);
+}
+
+inline const char* planetCharZh(int idx) {
+  static constexpr const char* kChars[8] = {"水", "金", "地", "火",
+                                            "木", "土", "天", "海"};
+  return (idx >= 0 && idx < 8) ? kChars[idx] : "?";
+}
+
+inline const char* planetShortZh(int idx) {
+  static constexpr const char* kShort[8] = {"水星", "金星", "地球", "火星",
+                                            "木星", "土星", "天王", "海王"};
+  return (idx >= 0 && idx < 8) ? kShort[idx] : "?";
 }
 
 template <class Display>
-void renderSolarDialPage(Display& d, const AstroCache& c) {
+void renderSolarDialPage(Display& d, const AstroCache& c, uint8_t lang) {
+  const bool zh = (lang == LANG_ZH);
   constexpr int cx = 100;
   constexpr int cy = 100;
   constexpr int radius = 53;
@@ -232,6 +382,8 @@ void renderSolarDialPage(Display& d, const AstroCache& c) {
   text(d, 6, 96, "180");
   text(d, 91, 160, "270");
 
+  const int boxW = zh ? 12 : 18;
+  const int boxH = zh ? 12 : 8;
   int px[8], py[8];
   Rect labels[8];
   for (int n = 0; n < 8; ++n) {
@@ -242,15 +394,16 @@ void renderSolarDialPage(Display& d, const AstroCache& c) {
   }
   for (int n = 0; n < 8; ++n) {
     double best = 1e12;
-    Rect chosen{};
+    Rect chosen{px[n] - boxW / 2, py[n] - boxH / 2, boxW, boxH};
     for (int dx = -27; dx <= 18; dx += 3) {
       for (int dy = -20; dy <= 16; dy += 3) {
-        Rect candidate{px[n] + dx, py[n] + dy, 18, 8};
-        if (candidate.x < 24 || candidate.x + 18 > 175 ||
-            candidate.y < 42 || candidate.y + 8 > 158) {
+        Rect candidate{px[n] + dx, py[n] + dy, boxW, boxH};
+        if (candidate.x < 24 || candidate.x + boxW > 175 ||
+            candidate.y < 42 || candidate.y + boxH > 158) {
           continue;
         }
-        double score = (dx + 9) * (dx + 9) + (dy + 4) * (dy + 4);
+        double score = (dx + boxW / 2) * (dx + boxW / 2) +
+                       (dy + boxH / 2) * (dy + boxH / 2);
         for (int k = 0; k < n; ++k) {
           if (intersects(candidate, labels[k], 2)) {
             score += 10000;
@@ -274,11 +427,15 @@ void renderSolarDialPage(Display& d, const AstroCache& c) {
     labels[n] = chosen;
   }
   for (int n = 0; n < 8; ++n) {
-    d.drawLine(px[n], py[n], labels[n].x + 9, labels[n].y + 4, kBlack);
+    d.drawLine(px[n], py[n], labels[n].x + boxW / 2, labels[n].y + boxH / 2, kBlack);
   }
   for (int n = 0; n < 8; ++n) {
-    d.fillRect(labels[n].x - 1, labels[n].y - 1, 20, 10, kWhite);
-    text(d, labels[n].x, labels[n].y, shortNames[n]);
+    d.fillRect(labels[n].x - 1, labels[n].y - 1, boxW + 2, boxH + 2, kWhite);
+    if (zh) {
+      drawZhText(d, labels[n].x, labels[n].y, planetCharZh(n));
+    } else {
+      text(d, labels[n].x, labels[n].y, shortNames[n]);
+    }
   }
   d.fillCircle(cx, cy, 2, kBlack);
   for (int n = 0; n < 8; ++n) {
@@ -287,12 +444,36 @@ void renderSolarDialPage(Display& d, const AstroCache& c) {
       d.drawCircle(px[n], py[n], 4, kBlack);
     }
   }
-  text(d, 4, 174, "J2000 ANGLE TRUE; R SCALED");
+  if (zh) {
+    drawZhText(d, 4, 170, "J2000真经度 · 半径压缩");
+  } else {
+    text(d, 4, 174, "J2000 ANGLE TRUE; R SCALED");
+  }
 }
 
 template <class Display>
-void renderPlanetTablePage(Display& d, const AstroCache& c) {
+void renderPlanetTablePage(Display& d, const AstroCache& c, uint8_t lang) {
+  static constexpr const char* kNamesZh[8] = {
+      "水星", "金星", "地球*", "火星", "木星", "土星", "天王星", "海王星"};
   char line[40];
+  if (lang == LANG_ZH) {
+    drawZhText(d, 6, 32, "序号");
+    drawZhText(d, 36, 32, "天体");
+    drawZhText(d, 96, 32, "日心黄经");
+    drawZhRight(d, 194, 32, "日距(AU)");
+    for (int n = 0; n < 8; ++n) {
+      const int y = 47 + n * 15;
+      std::snprintf(line, sizeof(line), "%d", n + 1);
+      drawZhText(d, 9, y, line);
+      drawZhText(d, 36, y, kNamesZh[n]);
+      std::snprintf(line, sizeof(line), "%5.1f°", displayLongitude(c.planets[n].longitude));
+      drawZhText(d, 102, y, line);
+      std::snprintf(line, sizeof(line), "%6.3f", c.planets[n].distance);
+      drawZhRight(d, 194, y, line);
+    }
+    drawZhText(d, 6, 169, "*地球采用地月质心近似");
+    return;
+  }
   text(d, 4, 33, "  BODY      LON     SUN/AU");
   for (int n = 0; n < 8; ++n) {
     std::snprintf(
@@ -320,7 +501,7 @@ void drawDiscPhase(Display& d, int cx, int cy, int r, double cosPhase, bool litR
 }
 
 template <class Display>
-void renderInnerPlanetPage(Display& d, const AstroCache& c, int idx) {
+void renderInnerPlanetPage(Display& d, const AstroCache& c, int idx, uint8_t lang) {
   const PlanetDetail& det = c.detail[idx];
   const Planet& p = c.planets[idx];
   const Planet& ear = c.planets[2];
@@ -357,7 +538,38 @@ void renderInnerPlanetPage(Display& d, const AstroCache& c, int idx) {
   d.drawCircle(ex, ey, 4, kBlack);
   d.fillCircle(px, py, 3, kBlack);
 
-  char line[24];
+  char line[32];
+  if (lang == LANG_ZH) {
+    std::snprintf(line, sizeof(line), "黄经 %5.1f°", displayLongitude(det.helioLon));
+    drawZhText(d, 102, 35, line);
+    std::snprintf(line, sizeof(line), "日距 %5.3fAU", det.helioDist);
+    drawZhText(d, 102, 50, line);
+    std::snprintf(line, sizeof(line), "地距 %5.3fAU", det.geoDist);
+    drawZhText(d, 102, 65, line);
+    std::snprintf(line, sizeof(line), "距角 %4.1f°%s", det.elongationDeg,
+                  det.eveningStar ? "东" : "西");
+    drawZhText(d, 102, 80, line);
+    std::snprintf(line, sizeof(line), "照亮  %3d%%",
+                  static_cast<int>(std::lround(det.illumination * 100.0)));
+    drawZhText(d, 102, 95, line);
+    std::snprintf(line, sizeof(line), "光时 %4.1fm", det.lightMinutes);
+    drawZhText(d, 102, 110, line);
+
+    drawDottedLine(d, 6, 134, 194, 134);
+    drawDiscPhase(d, 26, 158, 16, std::cos(det.phaseAngleDeg * rad), det.eveningStar);
+
+    std::snprintf(line, sizeof(line), "公转 %3d%%",
+                  static_cast<int>(std::lround(det.orbitFrac * 100.0)));
+    drawZhText(d, 54, 143, line);
+    std::snprintf(line, sizeof(line), "%ld天/周", std::lround(det.periodDays));
+    drawZhRight(d, 194, 143, line);
+
+    std::snprintf(line, sizeof(line), "相角 %5.1f°", det.phaseAngleDeg);
+    drawZhText(d, 54, 160, line);
+    drawZhRight(d, 194, 160, det.eveningStar ? "傍晚昏星" : "清晨晨星");
+    return;
+  }
+
   std::snprintf(line, sizeof(line), "LON   %5.1fd", displayLongitude(det.helioLon));
   text(d, 102, 38, line);
   std::snprintf(line, sizeof(line), "SUN  %5.3fAU", det.helioDist);
@@ -531,12 +743,43 @@ void renderDetailedMoon(Display& d, int cx, int cy, int r, const MoonData& m) {
   d.drawCircle(cx, cy, r, kBlack);
 }
 
+inline const char* moonPhaseZh(const char* name) {
+  if (!name) return "月相";
+  if (std::strcmp(name, "NEW MOON") == 0) return "新月";
+  if (std::strcmp(name, "WAX CRES") == 0) return "蛾眉月";
+  if (std::strcmp(name, "FIRST QTR") == 0) return "上弦月";
+  if (std::strcmp(name, "WAX GIBB") == 0) return "盈凸月";
+  if (std::strcmp(name, "FULL MOON") == 0) return "满月";
+  if (std::strcmp(name, "WAN GIBB") == 0) return "亏凸月";
+  if (std::strcmp(name, "LAST QTR") == 0) return "下弦月";
+  if (std::strcmp(name, "WAN CRES") == 0) return "残月";
+  return name;
+}
+
 template <class Display>
-void renderEarthMoonPage(Display& d, const AstroCache& c) {
+void renderEarthMoonPage(Display& d, const AstroCache& c, uint8_t lang) {
   const MoonData& m = c.moon;
   renderDetailedMoon(d, 55, 107, 50, m);
 
-  char line[24];
+  char line[32];
+  if (lang == LANG_ZH) {
+    drawZhText(d, 112, 37, moonPhaseZh(m.phaseName));
+    std::snprintf(line, sizeof(line), "照亮  %3d%%",
+                  static_cast<int>(std::lround(m.illumination * 100.0)));
+    drawZhText(d, 112, 58, line);
+    std::snprintf(line, sizeof(line), "月龄 %4.1f天", m.ageDays);
+    drawZhText(d, 112, 78, line);
+    std::snprintf(line, sizeof(line), "地距 %ldkm", std::lround(m.distanceKm));
+    drawZhText(d, 112, 98, line);
+    std::snprintf(line, sizeof(line), "视径 %4.1f'", m.angularDiamArcmin);
+    drawZhText(d, 112, 118, line);
+    std::snprintf(line, sizeof(line), "黄纬 %+5.1f°", m.eclipticLatDeg);
+    drawZhText(d, 112, 138, line);
+    std::snprintf(line, sizeof(line), "轴倾 %+5.1f°", m.axisTiltDeg);
+    drawZhText(d, 112, 158, line);
+    return;
+  }
+
   text(d, 112, 40, m.phaseName);
   std::snprintf(line, sizeof(line), "ILLUM   %3d%%", static_cast<int>(std::lround(m.illumination * 100.0)));
   text(d, 112, 62, line);
@@ -553,8 +796,32 @@ void renderEarthMoonPage(Display& d, const AstroCache& c) {
 }
 
 template <class Display>
-void renderGiantMetrics(Display& d, const PlanetDetail& det, bool lightInHours) {
-  char line[24];
+void renderGiantMetrics(Display& d, const PlanetDetail& det, bool lightInHours,
+                        uint8_t lang) {
+  char line[32];
+  if (lang == LANG_ZH) {
+    std::snprintf(line, sizeof(line), "黄经 %5.1f°", displayLongitude(det.helioLon));
+    drawZhText(d, 6, 122, line);
+    std::snprintf(line, sizeof(line), "日距 %5.2fAU", det.helioDist);
+    drawZhText(d, 6, 142, line);
+    std::snprintf(line, sizeof(line), "地距 %5.2fAU", det.geoDist);
+    drawZhText(d, 6, 162, line);
+
+    if (lightInHours) {
+      std::snprintf(line, sizeof(line), "光时 %4.2fh", det.lightMinutes / 60.0);
+    } else {
+      std::snprintf(line, sizeof(line), "光时 %4.1fm", det.lightMinutes);
+    }
+    drawZhText(d, 104, 122, line);
+    std::snprintf(line, sizeof(line), "距角 %4.1f°%s", det.elongationDeg,
+                  det.eveningStar ? "东" : "西");
+    drawZhText(d, 104, 142, line);
+    std::snprintf(line, sizeof(line), "公转  %3d%%",
+                  static_cast<int>(std::lround(det.orbitFrac * 100.0)));
+    drawZhText(d, 104, 162, line);
+    return;
+  }
+
   std::snprintf(line, sizeof(line), "LON   %5.1fd", displayLongitude(det.helioLon));
   text(d, 6, 124, line);
   std::snprintf(line, sizeof(line), "SUN  %5.2fAU", det.helioDist);
@@ -575,29 +842,37 @@ void renderGiantMetrics(Display& d, const PlanetDetail& det, bool lightInHours) 
 }
 
 template <class Display>
-void renderJupiterPage(Display& d, const AstroCache& c) {
+void renderJupiterPage(Display& d, const AstroCache& c, uint8_t lang) {
+  static constexpr const char* kJMoonsZh[4] = {"一", "二", "三", "四"};
+  const bool zh = (lang == LANG_ZH);
   const PlanetDetail& det = c.detail[4];
   constexpr int cx = 100;
   constexpr int cy = 74;
   d.drawRect(6, 36, 188, 76, kBlack);
-  drawDottedLine(d, 18, cy, 182, cy);
-  text(d, 10, 70, "W");
-  text(d, 184, 70, "E");
+  drawDottedLine(d, 22, cy, 178, cy);
+  if (zh) {
+    drawZhText(d, 9, 68, "西");
+    drawZhText(d, 180, 68, "东");
+  } else {
+    text(d, 10, 70, "W");
+    text(d, 184, 70, "E");
+  }
 
   int mx[4];
   Rect labels[4];
   for (int i = 0; i < 4; ++i) {
     const int rawX = cx + static_cast<int>(std::lround(det.jMoons[i].xRj * 2.8));
-    mx[i] = std::max(22, std::min(178, rawX));
+    mx[i] = std::max(24, std::min(176, rawX));
   }
 
-  constexpr int candY[4] = {42, 52, 90, 99};
+  const int boxH = zh ? 12 : 8;
+  const int candY[4] = {zh ? 40 : 42, 52, zh ? 88 : 90, zh ? 99 : 99};
   for (int i = 0; i < 4; ++i) {
     const int lx = std::max(10, std::min(178, mx[i] - 6));
     double best = 1e12;
-    Rect chosen{lx, candY[0], 12, 8};
+    Rect chosen{lx, candY[0], 12, boxH};
     for (int row : candY) {
-      const Rect cand{lx, row, 12, 8};
+      const Rect cand{lx, row, 12, boxH};
       double score = std::abs(row - cy);
       if (intersects(cand, {88, 62, 24, 24}, 1)) {
         score += 10000;
@@ -616,12 +891,16 @@ void renderJupiterPage(Display& d, const AstroCache& c) {
   }
 
   for (int i = 0; i < 4; ++i) {
-    const int lineEndY = (labels[i].y < cy) ? (labels[i].y + 8) : (labels[i].y - 1);
+    const int lineEndY = (labels[i].y < cy) ? (labels[i].y + boxH) : (labels[i].y - 1);
     d.drawLine(mx[i], cy, mx[i], lineEndY, kBlack);
   }
   for (int i = 0; i < 4; ++i) {
-    d.fillRect(labels[i].x - 1, labels[i].y - 1, 14, 10, kWhite);
-    text(d, labels[i].x, labels[i].y, det.jMoons[i].code);
+    d.fillRect(labels[i].x - 1, labels[i].y - 1, 14, boxH + 2, kWhite);
+    if (zh) {
+      drawZhText(d, labels[i].x, labels[i].y, kJMoonsZh[i]);
+    } else {
+      text(d, labels[i].x, labels[i].y, det.jMoons[i].code);
+    }
   }
 
   d.fillCircle(cx, cy, 9, kWhite);
@@ -638,7 +917,7 @@ void renderJupiterPage(Display& d, const AstroCache& c) {
     }
   }
 
-  renderGiantMetrics(d, det, false);
+  renderGiantMetrics(d, det, false, lang);
 }
 
 template <class Display>
@@ -657,7 +936,8 @@ void drawSaturnRingHalf(Display& d, int cx, int cy, int rx, int ry, bool front, 
 }
 
 template <class Display>
-void renderSaturnPage(Display& d, const AstroCache& c) {
+void renderSaturnPage(Display& d, const AstroCache& c, uint8_t lang) {
+  const bool zh = (lang == LANG_ZH);
   const PlanetDetail& det = c.detail[5];
   constexpr int cx = 100;
   constexpr int cy = 74;
@@ -692,18 +972,34 @@ void renderSaturnPage(Display& d, const AstroCache& c) {
     d.fillCircle(tx, ty, 2, kWhite);
     d.drawCircle(tx, ty, 2, kBlack);
   }
-  const int tiX = (tx + 17 <= 190) ? (tx + 5) : (tx - 16);
-  text(d, tiX, std::max(40, std::min(96, ty - 4)), "TI");
+  char line[24];
+  if (zh) {
+    int tiX = (tx < cx) ? (tx - 28) : (tx + 5);
+    if (tiX < 10 || tiX + 24 > 190) {
+      tiX = std::max(10, std::min(166, tx - 12));
+    }
+    int tiY = std::max(38, std::min(96, ty - 6));
+    const Rect ringBox{cx - 38, cy - ryOut - 2, 76, 2 * ryOut + 5};
+    if (intersects({tiX, tiY, 24, 12}, ringBox, 2)) {
+      tiY = (ty <= cy) ? std::max(38, cy - ryOut - 15)
+                       : std::min(96, cy + ryOut + 4);
+    }
+    d.fillRect(tiX - 1, tiY - 1, 26, 13, kWhite);
+    drawZhText(d, tiX, tiY, "卫六");
+    std::snprintf(line, sizeof(line), "倾角 %+.1f°", det.saturnRingTiltDeg);
+    drawZhRight(d, 190, 39, line);
+  } else {
+    const int tiX = (tx + 17 <= 190) ? (tx + 5) : (tx - 16);
+    text(d, tiX, std::max(40, std::min(96, ty - 4)), "TI");
+    std::snprintf(line, sizeof(line), "B %+.1fd", det.saturnRingTiltDeg);
+    textRight(d, 190, 40, line);
+  }
 
-  char line[16];
-  std::snprintf(line, sizeof(line), "B %+.1fd", det.saturnRingTiltDeg);
-  textRight(d, 190, 40, line);
-
-  renderGiantMetrics(d, det, false);
+  renderGiantMetrics(d, det, false, lang);
 }
 
 template <class Display>
-void renderUranusPage(Display& d, const AstroCache& c) {
+void renderUranusPage(Display& d, const AstroCache& c, uint8_t lang) {
   const PlanetDetail& det = c.detail[6];
   constexpr int cx = 100;
   constexpr int cy = 74;
@@ -734,31 +1030,43 @@ void renderUranusPage(Display& d, const AstroCache& c) {
   d.drawCircle(cx, cy, 14, kBlack);
   drawUranusRing(true);
 
-  renderGiantMetrics(d, det, true);
+  renderGiantMetrics(d, det, true, lang);
 }
 
 template <class Display>
-void renderNeptunePage(Display& d, const AstroCache& c) {
+void renderNeptunePage(Display& d, const AstroCache& c, uint8_t lang) {
+  const bool zh = (lang == LANG_ZH);
   const PlanetDetail& det = c.detail[7];
   constexpr int cx = 100;
   constexpr int cy = 74;
   d.drawRect(6, 36, 188, 76, kBlack);
-  drawDottedLine(d, 18, cy, 182, cy);
-  text(d, 10, 70, "W");
-  text(d, 184, 70, "E");
+  drawDottedLine(d, 22, cy, 178, cy);
+  if (zh) {
+    drawZhText(d, 9, 68, "西");
+    drawZhText(d, 180, 68, "东");
+  } else {
+    text(d, 10, 70, "W");
+    text(d, 184, 70, "E");
+  }
 
-  const int tx = std::max(22, std::min(178, cx + static_cast<int>(std::lround(det.tritonX * 62.0))));
+  const int tx = std::max(24, std::min(176, cx + static_cast<int>(std::lround(det.tritonX * 62.0))));
   const int ty = std::max(44, std::min(102, cy + static_cast<int>(std::lround(det.tritonY * 22.0))));
 
-  const int trX = std::max(12, std::min(176, tx - 6));
-  int trY = (ty <= cy) ? std::max(40, ty - 11) : std::min(100, ty + 4);
-  if (std::abs(tx - cx) <= 16 && trY > 54 && trY < 90) {
-    trY = (ty <= cy) ? 44 : 96;
+  const int trW = zh ? 24 : 12;
+  const int trH = zh ? 12 : 8;
+  const int trX = std::max(10, std::min(190 - trW, tx - trW / 2));
+  int trY = (ty <= cy) ? std::max(38, ty - trH - 3) : std::min(108 - trH, ty + 4);
+  if (std::abs(tx - cx) <= 22 && trY > 52 && trY < 90) {
+    trY = (ty <= cy) ? 40 : 94;
   }
-  const int lineEndY = (trY < ty) ? (trY + 8) : (trY - 1);
+  const int lineEndY = (trY < ty) ? (trY + trH) : (trY - 1);
   d.drawLine(tx, ty, tx, lineEndY, kBlack);
-  d.fillRect(trX - 1, trY - 1, 14, 10, kWhite);
-  text(d, trX, trY, "TR");
+  d.fillRect(trX - 1, trY - 1, trW + 2, trH + 2, kWhite);
+  if (zh) {
+    drawZhText(d, trX, trY, "卫一");
+  } else {
+    text(d, trX, trY, "TR");
+  }
 
   d.fillCircle(cx, cy, 10, kWhite);
   d.drawCircle(cx, cy, 10, kBlack);
@@ -772,7 +1080,7 @@ void renderNeptunePage(Display& d, const AstroCache& c) {
     d.drawCircle(tx, ty, 2, kBlack);
   }
 
-  renderGiantMetrics(d, det, true);
+  renderGiantMetrics(d, det, true, lang);
 }
 
 inline void formatUtcOffset(int tzOffsetMin, char* buf, size_t size) {
@@ -851,51 +1159,120 @@ void drawSolarEmblem(Display& d, int cx, int cy) {
 
 template <class Display>
 void renderSystemPage(Display& d, const Snapshot& s) {
-  char line[40];
+  const bool zh = (s.lang == LANG_ZH);
+  char line[48];
   char tz[8];
   const char* ver = s.sys.version ? s.sys.version : "dev";
   const char* bdate = s.sys.buildDate ? s.sys.buildDate : "unknown";
   const char* chip = s.sys.chipModel ? s.sys.chipModel : "ESP32-PICO";
   formatUtcOffset(s.tzOffsetMin, tz, sizeof(tz));
 
-  drawTagIcon(d, 5, 38);
-  std::snprintf(line, sizeof(line), "FW   %.8s (%.10s)", ver, bdate);
-  text(d, 16, 38, line);
+  drawTagIcon(d, 5, 34);
+  drawChipIcon(d, 5, 51);
+  drawScreenIcon(d, 5, 68);
+  drawClockIcon(d, 5, 85);
+  drawMiniBatIcon(d, 5, 102);
+  drawBoltIcon(d, 5, 119);
+  drawMemIcon(d, 5, 136);
 
-  drawChipIcon(d, 5, 58);
-  std::snprintf(line, sizeof(line), "MCU  %.14s %dMHz", chip, s.sys.cpuMHz);
-  text(d, 16, 58, line);
+  if (zh) {
+    std::snprintf(line, sizeof(line), "版本 %.8s (%.10s)", ver, bdate);
+    drawZhText(d, 16, 32, line);
 
-  drawScreenIcon(d, 5, 78);
-  text(d, 16, 78, "EPD  200x200 1-BIT MONO");
+    std::snprintf(line, sizeof(line), "芯片 %.14s %dMHz", chip, s.sys.cpuMHz);
+    drawZhText(d, 16, 49, line);
 
-  drawClockIcon(d, 5, 98);
-  std::snprintf(line, sizeof(line), "RTC  BM8563 UTC%s", tz);
-  text(d, 16, 98, line);
+    drawZhText(d, 16, 66, "屏幕 200x200 1位黑白");
 
-  drawMiniBatIcon(d, 5, 118);
-  std::snprintf(line, sizeof(line), "BAT  %dmV (~%d%%) ADC", s.millivolts, s.battery);
-  text(d, 16, 118, line);
+    std::snprintf(line, sizeof(line), "时钟 BM8563 UTC%s", tz);
+    drawZhText(d, 16, 83, line);
 
-  drawBoltIcon(d, 5, 138);
-  std::snprintf(line, sizeof(line), "CHG  %s",
-                s.sys.hasChargeDetect ? (s.charging ? "CHARGING" : "DISCHARGING")
-                                      : "N/A (NO HW SENSE)");
-  text(d, 16, 138, line);
+    std::snprintf(line, sizeof(line), "电池 %dmV (~%d%%)", s.millivolts, s.battery);
+    drawZhText(d, 16, 100, line);
 
-  drawMemIcon(d, 5, 158);
-  std::snprintf(line, sizeof(line), "MEM  %dMB FLASH / %dKB RAM",
-                s.sys.flashMB, s.sys.freeHeapKB);
-  text(d, 16, 158, line);
+    std::snprintf(line, sizeof(line), "充电 %s",
+                  s.sys.hasChargeDetect ? (s.charging ? "充电中" : "放电中")
+                                        : "无硬件检测");
+    drawZhText(d, 16, 117, line);
+
+    std::snprintf(line, sizeof(line), "存储 %dMB闪存 %dKB内存",
+                  s.sys.flashMB, s.sys.freeHeapKB);
+    drawZhText(d, 16, 134, line);
+  } else {
+    std::snprintf(line, sizeof(line), "FW   %.8s (%.10s)", ver, bdate);
+    text(d, 16, 34, line);
+
+    std::snprintf(line, sizeof(line), "MCU  %.14s %dMHz", chip, s.sys.cpuMHz);
+    text(d, 16, 51, line);
+
+    text(d, 16, 68, "EPD  200x200 1-BIT MONO");
+
+    std::snprintf(line, sizeof(line), "RTC  BM8563 UTC%s", tz);
+    text(d, 16, 85, line);
+
+    std::snprintf(line, sizeof(line), "BAT  %dmV (~%d%%) ADC", s.millivolts, s.battery);
+    text(d, 16, 102, line);
+
+    std::snprintf(line, sizeof(line), "CHG  %s",
+                  s.sys.hasChargeDetect ? (s.charging ? "CHARGING" : "DISCHARGING")
+                                        : "N/A (NO HW SENSE)");
+    text(d, 16, 119, line);
+
+    std::snprintf(line, sizeof(line), "MEM  %dMB FLASH / %dKB RAM",
+                  s.sys.flashMB, s.sys.freeHeapKB);
+    text(d, 16, 136, line);
+  }
+
+  drawDottedLine(d, 6, 155, 194, 155);
+  drawDotIcon(d, 6, 165);
+  if (zh) {
+    drawZhText(d, 16, 162, "语言");
+  } else {
+    text(d, 16, 164, "LANG");
+  }
+
+  if (!zh) {
+    d.fillRect(92, 161, 44, 15, kBlack);
+    d.setTextColor(kWhite, kBlack);
+    text(d, 108, 165, "EN");
+    d.setTextColor(kBlack, kWhite);
+    d.drawRect(144, 161, 48, 15, kBlack);
+    drawZhText(d, 156, 162, "中文", 1, kBlack);
+  } else {
+    d.drawRect(92, 161, 44, 15, kBlack);
+    text(d, 108, 165, "EN");
+    d.fillRect(144, 161, 48, 15, kBlack);
+    drawZhText(d, 156, 162, "中文", 1, kWhite);
+  }
 }
 
 template <class Display>
 void renderAboutPage(Display& d, const Snapshot& s) {
-  char line[40];
+  char line[48];
   const char* ver = s.sys.version ? s.sys.version : "dev";
   const char* bdate = s.sys.buildDate ? s.sys.buildDate : "unknown";
 
   drawSolarEmblem(d, 18, 52);
+  if (s.lang == LANG_ZH) {
+    std::snprintf(line, sizeof(line), "CoreInk Solar v%.10s", ver);
+    drawZhText(d, 36, 34, line);
+    std::snprintf(line, sizeof(line), "构建日期 %.12s", bdate);
+    drawZhText(d, 36, 48, line);
+    drawZhText(d, 36, 62, "作者 Yebai Zhao");
+
+    drawDottedLine(d, 6, 77, 194, 77);
+    drawZhText(d, 6, 82, "数据来源");
+    drawZhText(d, 6, 96, "轨道: NASA/JPL 表1");
+    drawZhText(d, 6, 109, "  J2000 近似 (1800-2050)");
+    drawZhText(d, 6, 122, "月图: NASA LRO 地形图");
+
+    drawDottedLine(d, 6, 136, 194, 136);
+    drawZhText(d, 6, 141, "版权与致谢");
+    drawZhText(d, 6, 155, "NASA 数据属公有领域 · M5GFX");
+    drawZhText(d, 6, 168, "字体: ZLabs Pixel 12px");
+    return;
+  }
+
   std::snprintf(line, sizeof(line), "CoreInk Solar v%.10s", ver);
   text(d, 36, 36, line);
   std::snprintf(line, sizeof(line), "Build %.12s", bdate);
@@ -911,17 +1288,19 @@ void renderAboutPage(Display& d, const Snapshot& s) {
   drawDottedLine(d, 6, 135, 194, 135);
   text(d, 6, 142, "CREDITS & NOTICE");
   text(d, 6, 155, "NASA data: Public Domain");
-  text(d, 6, 167, "Libs: M5Unified / M5GFX");
+  text(d, 6, 167, "Libs: M5GFX / ZLabs 12px");
 }
 
 template <class Display>
-void renderSkyPage(Display& d, const AstroCache& c) {
+void renderSkyPage(Display& d, const AstroCache& c, uint8_t lang) {
+  const bool zh = (lang == LANG_ZH);
   constexpr int cx = 100;
-  constexpr int cy = 89;
-  constexpr int rOuter = 46;
+  const int cy = zh ? 91 : 89;
+  const int rOuter = zh ? 43 : 46;
   constexpr double rad = 3.14159265358979323846 / 180.0;
   constexpr int kPlanets[7] = {0, 1, 3, 4, 5, 6, 7};
-  constexpr int kRadii[7] = {15, 20, 25, 30, 34, 38, 42};
+  constexpr int kRadiiEn[7] = {15, 20, 25, 30, 34, 38, 42};
+  constexpr int kRadiiZh[7] = {15, 19, 23, 27, 31, 35, 39};
   const SkyView& e = c.sky;
 
   d.drawCircle(cx, cy, rOuter, kBlack);
@@ -941,38 +1320,51 @@ void renderSkyPage(Display& d, const AstroCache& c) {
     }
   }
 
-  const Rect cardinalRects[4] = {
-      {91, 30, 18, 8},
-      {91, 139, 18, 8},
-      {24, 85, 18, 8},
-      {154, 85, 24, 8},
-  };
-  text(d, 91, 30, "SUN");
-  text(d, 91, 139, "OPP");
-  text(d, 24, 85, "EVE");
-  text(d, 154, 85, "MORN");
+  Rect cardinalRects[4];
+  if (zh) {
+    cardinalRects[0] = {88, 30, 24, 12};
+    cardinalRects[1] = {88, 136, 24, 12};
+    cardinalRects[2] = {22, 85, 24, 12};
+    cardinalRects[3] = {154, 85, 24, 12};
+    drawZhText(d, 88, 30, "太阳");
+    drawZhText(d, 88, 136, "冲日");
+    drawZhText(d, 22, 85, "傍晚");
+    drawZhText(d, 154, 85, "清晨");
+  } else {
+    cardinalRects[0] = {91, 30, 18, 8};
+    cardinalRects[1] = {91, 139, 18, 8};
+    cardinalRects[2] = {24, 85, 18, 8};
+    cardinalRects[3] = {154, 85, 24, 8};
+    text(d, 91, 30, "SUN");
+    text(d, 91, 139, "OPP");
+    text(d, 24, 85, "EVE");
+    text(d, 154, 85, "MORN");
+  }
 
+  const int boxW = zh ? 12 : 18;
+  const int boxH = zh ? 12 : 8;
   int px[7]{};
   int py[7]{};
   Rect labels[7]{};
   for (int i = 0; i < 7; ++i) {
     const int pIdx = kPlanets[i];
     const double a = (90.0 + e.signedElongDeg[pIdx]) * rad;
-    const int r = kRadii[e.distRank[pIdx]];
+    const int r = zh ? kRadiiZh[e.distRank[pIdx]] : kRadiiEn[e.distRank[pIdx]];
     px[i] = std::lround(cx + r * std::cos(a));
     py[i] = std::lround(cy - r * std::sin(a));
   }
   for (int i = 0; i < 7; ++i) {
     double best = 1e12;
-    Rect chosen{px[i] - 9, py[i] - 4, 18, 8};
+    Rect chosen{px[i] - boxW / 2, py[i] - boxH / 2, boxW, boxH};
     for (int dx = -27; dx <= 18; dx += 3) {
       for (int dy = -20; dy <= 16; dy += 3) {
-        const Rect candidate{px[i] + dx, py[i] + dy, 18, 8};
-        if (candidate.x < 10 || candidate.x + 18 > 190 ||
-            candidate.y < 32 || candidate.y + 8 > 147) {
+        const Rect candidate{px[i] + dx, py[i] + dy, boxW, boxH};
+        if (candidate.x < 10 || candidate.x + boxW > 190 ||
+            candidate.y < 32 || candidate.y + boxH > 147) {
           continue;
         }
-        double score = (dx + 9) * (dx + 9) + (dy + 4) * (dy + 4);
+        double score = (dx + boxW / 2) * (dx + boxW / 2) +
+                       (dy + boxH / 2) * (dy + boxH / 2);
         for (int k = 0; k < i; ++k) {
           if (intersects(candidate, labels[k], 2)) {
             score += 10000;
@@ -1006,11 +1398,15 @@ void renderSkyPage(Display& d, const AstroCache& c) {
   }
 
   for (int i = 0; i < 7; ++i) {
-    d.drawLine(px[i], py[i], labels[i].x + 9, labels[i].y + 4, kBlack);
+    d.drawLine(px[i], py[i], labels[i].x + boxW / 2, labels[i].y + boxH / 2, kBlack);
   }
   for (int i = 0; i < 7; ++i) {
-    d.fillRect(labels[i].x - 1, labels[i].y - 1, 20, 10, kWhite);
-    text(d, labels[i].x, labels[i].y, shortNames[kPlanets[i]]);
+    d.fillRect(labels[i].x - 1, labels[i].y - 1, boxW + 2, boxH + 2, kWhite);
+    if (zh) {
+      drawZhText(d, labels[i].x, labels[i].y, planetCharZh(kPlanets[i]));
+    } else {
+      text(d, labels[i].x, labels[i].y, shortNames[kPlanets[i]]);
+    }
   }
 
   d.fillCircle(cx, cy - rOuter, 4, kWhite);
@@ -1028,7 +1424,23 @@ void renderSkyPage(Display& d, const AstroCache& c) {
   }
 
   drawDottedLine(d, 6, 150, 194, 150);
-  char buf[32];
+  char buf[40];
+  if (zh) {
+    std::snprintf(buf, sizeof(buf), "最近 %s %.2fAU",
+                  planetShortZh(e.nearestIdx), e.nearestDistAU);
+    drawZhText(d, 6, 154, buf);
+    std::snprintf(buf, sizeof(buf), "日距 %.3fAU", e.sunDistAU);
+    drawZhRight(d, 194, 154, buf);
+
+    std::snprintf(buf, sizeof(buf), "最佳 %s %.0f°%s",
+                  planetShortZh(e.bestIdx), e.bestElongDeg,
+                  e.bestEvening ? "东" : "西");
+    drawZhText(d, 6, 169, buf);
+    std::snprintf(buf, sizeof(buf), "速度 %.1fkm/s", e.speedKmS);
+    drawZhRight(d, 194, 169, buf);
+    return;
+  }
+
   std::snprintf(buf, sizeof(buf), "NEAR %s %.2fAU",
                 shortNames[e.nearestIdx], e.nearestDistAU);
   text(d, 6, 156, buf);
@@ -1049,7 +1461,23 @@ struct HelpRow {
 };
 
 template <class Display>
-void renderHelpBody(Display& d, const char* subtitle, const HelpRow* rows, int count) {
+void renderHelpBody(Display& d, const char* subtitle, const HelpRow* rows,
+                    int count, uint8_t lang) {
+  if (lang == LANG_ZH) {
+    d.fillRect(6, 31, 28, 14, kBlack);
+    drawZhText(d, 8, 32, "说明", 1, kWhite);
+    drawZhText(d, 40, 32, subtitle, 1, kBlack);
+    drawDottedLine(d, 6, 47, 194, 47);
+    const int step = (count <= 6) ? 20 : 18;
+    constexpr int startY = 52;
+    for (int i = 0; i < count; ++i) {
+      const int y = startY + i * step;
+      drawZhText(d, 6, y, rows[i].term);
+      drawZhText(d, 58, y, rows[i].desc);
+    }
+    return;
+  }
+
   d.fillRect(6, 31, 33, 11, kBlack);
   d.setTextColor(kWhite, kBlack);
   text(d, 8, 33, "GUIDE");
@@ -1068,6 +1496,77 @@ void renderHelpBody(Display& d, const char* subtitle, const HelpRow* rows, int c
 
 template <class Display>
 void renderHelp(Display& d, const Snapshot& s, int page) {
+  static constexpr HelpRow kSkyHelpZh[] = {
+      {"太阳", "顶部太阳 (±15°眩光区)"},
+      {"冲日", "底部180°整夜易观测"},
+      {"傍晚", "太阳东侧: 日落后可见"},
+      {"清晨", "太阳西侧: 日出前可见"},
+      {"圆环", "按地距排序 · 双圈最佳"},
+      {"最近", "距地球最近行星(AU)"},
+      {"速度", "地球当前公转线速度"},
+  };
+  static constexpr HelpRow kPlanetsHelpZh[] = {
+      {"天体", "按轨道由近及远排列"},
+      {"黄经", "日心黄道经度(0-360°)"},
+      {"日距", "行星到太阳距离(AU)"},
+      {"1 AU", "日地平均距离 1.5亿km"},
+      {"地球*", "按地月质心位置计算"},
+      {"J2000", "NASA/JPL 近似星历"},
+  };
+  static constexpr HelpRow kInnerHelpZh[] = {
+      {"黄经", "行星公转日心经度"},
+      {"日距地距", "到太阳 / 地球(AU)"},
+      {"距角", "与太阳夹角(东昏西晨)"},
+      {"照亮", "太阳照亮行星盘比例"},
+      {"光时", "星光传到地球分钟数"},
+      {"公转", "当前公转周期进度(%)"},
+      {"相角", "日-行星-地三者夹角"},
+  };
+  static constexpr HelpRow kMoonHelpZh[] = {
+      {"月面图", "NASA LRO 高程3D阴影图"},
+      {"照亮", "月面被太阳照亮比例"},
+      {"月龄", "距上次新月已过天数"},
+      {"地距", "地心到月心距离(km)"},
+      {"视径", "地球上看月亮直径角分"},
+      {"黄纬", "偏离黄道面角度(±5.1°)"},
+      {"轴倾", "地心北向上自转轴倾角"},
+  };
+  static constexpr HelpRow kJupiterHelpZh[] = {
+      {"一二三四", "四大伽利略卫星编号"},
+      {"实心空心", "实心在木星前 · 空心在后"},
+      {"西 / 东", "望远镜视场东西方位"},
+      {"黄经", "日心黄经 · 日距地距"},
+      {"光时", "星光飞到地球分钟数"},
+      {"距角", "与太阳夹角(东昏西晨)"},
+      {"公转", "当前轨道周期(11.9年)"},
+  };
+  static constexpr HelpRow kSaturnHelpZh[] = {
+      {"倾角", "土星环倾角(+北/-南)"},
+      {"卫六", "土卫六泰坦实时位置"},
+      {"实心空心", "实心在行星前 · 空心在后"},
+      {"黄经", "日心黄经 · 日距地距"},
+      {"光时", "星光飞到地球分钟数"},
+      {"距角", "与太阳夹角(东昏西晨)"},
+      {"公转", "当前轨道周期(29.5年)"},
+  };
+  static constexpr HelpRow kUranusHelpZh[] = {
+      {"横卧轴", "97.8°横躺自转轴与环"},
+      {"黄经", "日心黄经角度(0-360°)"},
+      {"日距地距", "到太阳 / 地球(AU)"},
+      {"光时", "星光飞到地球小时数(h)"},
+      {"距角", "与太阳夹角(东昏西晨)"},
+      {"公转", "当前轨道周期(84.0年)"},
+  };
+  static constexpr HelpRow kNeptuneHelpZh[] = {
+      {"卫一", "海卫一逆行轨道位置"},
+      {"实心空心", "实心在行星前 · 空心在后"},
+      {"西 / 东", "相对海王星视场东西方"},
+      {"黄经", "日心黄经 · 日距地距"},
+      {"光时", "星光飞到地球小时数(h)"},
+      {"距角", "与太阳夹角(东昏西晨)"},
+      {"公转", "当前轨道周期(165年)"},
+  };
+
   static constexpr HelpRow kSkyHelp[] = {
       {"SUN", "Sun dir (+-15d glare)"},
       {"OPP", "Opposite Sun (all night)"},
@@ -1160,6 +1659,7 @@ void renderHelp(Display& d, const Snapshot& s, int page) {
       {"MEM", "Flash size & free RAM"},
   };
 
+  const bool zh = (s.lang == LANG_ZH);
   d.fillScreen(kWhite);
   d.setTextColor(kBlack, kWhite);
   renderHeader(d, s, page, false, true);
@@ -1168,37 +1668,49 @@ void renderHelp(Display& d, const Snapshot& s, int page) {
       renderAboutPage(d, s);
       break;
     case PAGE_SKY:
-      renderHelpBody(d, "Planets from Earth", kSkyHelp, 8);
+      renderHelpBody(d, zh ? "地球视角可见行星盘" : "Planets from Earth",
+                     zh ? kSkyHelpZh : kSkyHelp, zh ? 7 : 8, s.lang);
       break;
     case PAGE_PLANET_TABLE:
-      renderHelpBody(d, "All 8 planets snapshot", kPlanetsHelp, 6);
+      renderHelpBody(d, zh ? "八大行星实时星历" : "All 8 planets snapshot",
+                     zh ? kPlanetsHelpZh : kPlanetsHelp, 6, s.lang);
       break;
     case PAGE_MERCURY:
-      renderHelpBody(d, "Mercury orbit & phase", kInnerHelp, 9);
+      renderHelpBody(d, zh ? "水星轨道与相位" : "Mercury orbit & phase",
+                     zh ? kInnerHelpZh : kInnerHelp, zh ? 7 : 9, s.lang);
       break;
     case PAGE_VENUS:
-      renderHelpBody(d, "Venus orbit & phase", kInnerHelp, 9);
+      renderHelpBody(d, zh ? "金星轨道与相位" : "Venus orbit & phase",
+                     zh ? kInnerHelpZh : kInnerHelp, zh ? 7 : 9, s.lang);
       break;
     case PAGE_EARTH_MOON:
-      renderHelpBody(d, "Lunar phase & geometry", kMoonHelp, 8);
+      renderHelpBody(d, zh ? "月相与地月几何参数" : "Lunar phase & geometry",
+                     zh ? kMoonHelpZh : kMoonHelp, zh ? 7 : 8, s.lang);
       break;
     case PAGE_MARS:
-      renderHelpBody(d, "Mars orbit & phase", kInnerHelp, 9);
+      renderHelpBody(d, zh ? "火星轨道与相位" : "Mars orbit & phase",
+                     zh ? kInnerHelpZh : kInnerHelp, zh ? 7 : 9, s.lang);
       break;
     case PAGE_JUPITER:
-      renderHelpBody(d, "Jupiter & 4 big moons", kJupiterHelp, 9);
+      renderHelpBody(d, zh ? "木星与四大伽利略卫星" : "Jupiter & 4 big moons",
+                     zh ? kJupiterHelpZh : kJupiterHelp, zh ? 7 : 9, s.lang);
       break;
     case PAGE_SATURN:
-      renderHelpBody(d, "Saturn rings & Titan", kSaturnHelp, 9);
+      renderHelpBody(d, zh ? "土星环倾角与土卫六" : "Saturn rings & Titan",
+                     zh ? kSaturnHelpZh : kSaturnHelp, zh ? 7 : 9, s.lang);
       break;
     case PAGE_URANUS:
-      renderHelpBody(d, "Uranus sideways axis", kUranusHelp, 8);
+      renderHelpBody(d, zh ? "天王星横卧轴与环带" : "Uranus sideways axis",
+                     zh ? kUranusHelpZh : kUranusHelp, zh ? 6 : 8, s.lang);
       break;
     case PAGE_NEPTUNE:
-      renderHelpBody(d, "Neptune & Triton", kNeptuneHelp, 9);
+      renderHelpBody(d, zh ? "海王星与海卫一视场" : "Neptune & Triton",
+                     zh ? kNeptuneHelpZh : kNeptuneHelp, zh ? 7 : 9, s.lang);
       break;
     case PAGE_SYSTEM:
-      renderHelpBody(d, "Device hardware status", kSystemHelp, 7);
+      if (!zh) {
+        renderHelpBody(d, "Device hardware status", kSystemHelp, 7, LANG_EN);
+      }
       break;
     default:
       break;
@@ -1213,37 +1725,37 @@ void render(Display& d, const Snapshot& s, const AstroCache& c, int page) {
   renderHeader(d, s, page, false);
   switch (page) {
     case PAGE_SOLAR_DIAL:
-      renderSolarDialPage(d, c);
+      renderSolarDialPage(d, c, s.lang);
       break;
     case PAGE_SKY:
-      renderSkyPage(d, c);
+      renderSkyPage(d, c, s.lang);
       break;
     case PAGE_PLANET_TABLE:
-      renderPlanetTablePage(d, c);
+      renderPlanetTablePage(d, c, s.lang);
       break;
     case PAGE_MERCURY:
-      renderInnerPlanetPage(d, c, 0);
+      renderInnerPlanetPage(d, c, 0, s.lang);
       break;
     case PAGE_VENUS:
-      renderInnerPlanetPage(d, c, 1);
+      renderInnerPlanetPage(d, c, 1, s.lang);
       break;
     case PAGE_EARTH_MOON:
-      renderEarthMoonPage(d, c);
+      renderEarthMoonPage(d, c, s.lang);
       break;
     case PAGE_MARS:
-      renderInnerPlanetPage(d, c, 3);
+      renderInnerPlanetPage(d, c, 3, s.lang);
       break;
     case PAGE_JUPITER:
-      renderJupiterPage(d, c);
+      renderJupiterPage(d, c, s.lang);
       break;
     case PAGE_SATURN:
-      renderSaturnPage(d, c);
+      renderSaturnPage(d, c, s.lang);
       break;
     case PAGE_URANUS:
-      renderUranusPage(d, c);
+      renderUranusPage(d, c, s.lang);
       break;
     case PAGE_NEPTUNE:
-      renderNeptunePage(d, c);
+      renderNeptunePage(d, c, s.lang);
       break;
     case PAGE_SYSTEM:
       renderSystemPage(d, s);

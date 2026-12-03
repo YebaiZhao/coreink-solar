@@ -279,7 +279,7 @@ int main() {
     std::memcpy(awake, b.pixels, sizeof(awake));
     solar::renderHeader(b, s, page, true);
     solar::renderFooter(b, s, page, true);
-    for (int y = 28; y < 186; ++y) {
+    for (int y = 29; y < 184; ++y) {
       for (int x = 0; x < 200; ++x) {
         assert(awake[y][x] == b.pixels[y][x]);
       }
@@ -313,7 +313,7 @@ int main() {
   }
   s.charging = false;
 
-  for (int page = 0; page < solar::kPageCount; ++page) {
+  for (int page = 0; page < solar::PAGE_SYSTEM; ++page) {
     solar::renderHelp(b, s, page);
     unsigned char beforeTick[200][200];
     std::memcpy(beforeTick, b.pixels, sizeof(beforeTick));
@@ -335,18 +335,75 @@ int main() {
       b.save("dist/previews/moon-help.pbm");
     } else if (page == solar::PAGE_SATURN) {
       b.save("dist/previews/saturn-help.pbm");
+    }
+  }
+
+  // Test full Chinese (ZLabs Pixel 12px) UI, clock region, sleep body, and overlays.
+  s.battery = 61;
+  auto sZh = s;
+  sZh.lang = solar::LANG_ZH;
+  for (int page = 0; page < solar::kPageCount; ++page) {
+    solar::ensurePageData(sZh, c, page);
+    solar::render(b, sZh, c, page);
+    if (page == solar::PAGE_SOLAR_DIAL) {
+      b.save("dist/previews/zh-home.pbm");
+    } else if (page == solar::PAGE_SKY) {
+      b.save("dist/previews/zh-sky.pbm");
+    } else if (page == solar::PAGE_PLANET_TABLE) {
+      b.save("dist/previews/zh-data.pbm");
+    } else if (page == solar::PAGE_EARTH_MOON) {
+      b.save("dist/previews/zh-earth-moon.pbm");
+    } else if (page == solar::PAGE_SATURN) {
+      b.save("dist/previews/zh-saturn.pbm");
     } else if (page == solar::PAGE_SYSTEM) {
-      b.save("dist/previews/system-help.pbm");
+      b.save("dist/previews/zh-system.pbm");
+    }
+
+    unsigned char beforeTick[200][200];
+    std::memcpy(beforeTick, b.pixels, sizeof(beforeTick));
+    auto tick = sZh;
+    tick.minute = 7;
+    solar::renderClock(b, tick);
+    for (int y = 0; y < 200; ++y) {
+      for (int x = 0; x < 200; ++x) {
+        if (beforeTick[y][x] != b.pixels[y][x]) {
+          assert(x >= 165 && x < 197 && y >= 2 && y < 12);
+        }
+      }
+    }
+
+    unsigned char awake[200][200];
+    std::memcpy(awake, b.pixels, sizeof(awake));
+    solar::renderHeader(b, sZh, page, true);
+    solar::renderFooter(b, sZh, page, true);
+    for (int y = 29; y < 184; ++y) {
+      for (int x = 0; x < 200; ++x) {
+        assert(awake[y][x] == b.pixels[y][x]);
+      }
+    }
+    if (page == solar::PAGE_SKY) {
+      b.save("dist/previews/zh-sky-sleep.pbm");
+    }
+  }
+  for (int page = 0; page < solar::PAGE_SYSTEM; ++page) {
+    solar::renderHelp(b, sZh, page);
+    if (page == solar::PAGE_SOLAR_DIAL) {
+      b.save("dist/previews/zh-about.pbm");
+    } else if (page == solar::PAGE_SKY) {
+      b.save("dist/previews/zh-sky-help.pbm");
     }
   }
 
   // Verify System and About overlay text bounds across positive, negative, zero, and half-hour UTC offsets.
   solar::AstroCache dummyCache{};
-  for (int tzMin : {-300, 0, 330, 840}) {
-    auto tzSample = s;
-    tzSample.tzOffsetMin = tzMin;
-    solar::render(b, tzSample, dummyCache, solar::PAGE_SYSTEM);
-    solar::renderHelp(b, tzSample, solar::PAGE_SOLAR_DIAL);
+  for (uint8_t lang : {solar::LANG_EN, solar::LANG_ZH}) {
+    for (int tzMin : {-300, 0, 330, 840}) {
+      auto tzSample = s;
+      tzSample.lang = lang;
+      tzSample.tzOffsetMin = tzMin;
+      solar::render(b, tzSample, dummyCache, solar::PAGE_SYSTEM);
+      solar::renderHelp(b, tzSample, solar::PAGE_SOLAR_DIAL);
+    }
   }
 
   // Render additional lunar phases to verify tilt, maria orientation, and relief.
@@ -384,10 +441,14 @@ int main() {
             assert(q.longitude >= 0 && q.longitude < 360 && q.distance > 0);
           }
         }
-        solar::render(b, s, c, page);
-        solar::renderHeader(b, s, page, true);
-        solar::renderFooter(b, s, page, true);
+        for (uint8_t lang : {solar::LANG_EN, solar::LANG_ZH}) {
+          s.lang = lang;
+          solar::render(b, s, c, page);
+          solar::renderHeader(b, s, page, true);
+          solar::renderFooter(b, s, page, true);
+        }
       }
+      s.lang = solar::LANG_EN;
     }
   }
 }

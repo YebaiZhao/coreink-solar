@@ -126,9 +126,15 @@ struct SystemInfo {
   bool hasChargeDetect;
 };
 
+enum Lang : uint8_t {
+  LANG_EN = 0,
+  LANG_ZH = 1,
+};
+
 struct Snapshot {
   int year, month, day, hour, minute, second, battery, millivolts;
   int tzOffsetMin = kDefaultTzOffsetMin;
+  uint8_t lang = LANG_EN;
   bool charging;
   SystemInfo sys;
 };

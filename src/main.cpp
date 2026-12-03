@@ -118,6 +118,28 @@ bool setTimeFromSerial() {
   return true;
 }
 
+bool isSsd1681D67() {
+  // Panel_GDEW0154D67 (SSD1681) uses active-HIGH BUSY (LOW when idle);
+  // Panel_GDEW0154M09 (UC8151D) uses active-LOW BUSY (HIGH when idle).
+  const auto* panel = M5.Display.panel();
+  if (!panel) {
+    return false;
+  }
+  const int busyPin = panel->config().pin_busy;
+  return busyPin >= 0 && !M5.Display.displayBusy() && digitalRead(busyPin) == LOW;
+}
+
+void setD67BorderWaveform(uint8_t value) {
+  M5.Display.waitDisplay();
+  if (!isSsd1681D67()) {
+    return;
+  }
+  M5.Display.startWrite();
+  M5.Display.writeCommand(0x3C);
+  M5.Display.writeData(value);
+  M5.Display.endWrite();
+}
+
 void refresh(bool initial = false) {
   const auto now = M5.Rtc.getDateTime();
   snapshot.year = now.date.year;
@@ -136,6 +158,7 @@ void refresh(bool initial = false) {
     snapshot.millivolts = millivolts / 16;
     snapshot.battery = batteryPercent(snapshot.millivolts);
     astroCache.invalidate();
+    setD67BorderWaveform(0x05);
   }
 
   const bool calculated =
@@ -155,12 +178,9 @@ void refresh(bool initial = false) {
   M5.Display.display(0, 0, 200, 200);
   M5.Display.waitDisplay();
   if (initial) {
-    // Tie the border electrode (VBD) to VCOM (0V differential) before entering
+    // On SSD1681 (D67), tie border VBD to VCOM (0V differential) before entering
     // epd_fast so subsequent Mode 2 refreshes do not drift the white border gray.
-    M5.Display.startWrite();
-    M5.Display.writeCommand(0x3C);
-    M5.Display.writeData(0x80);
-    M5.Display.endWrite();
+    setD67BorderWaveform(0x80);
 
     // D67 panels need a one-time buffer transition from quality to fast.
     // Do that while opening the screen, so the first paging gesture is fast too.
@@ -210,7 +230,7 @@ void updateClock() {
   if (dateChanged) {
     solar::renderHeader(M5.Display, clockSnapshot, page, false, showingHelp);
     M5.Display.endWrite();
-    M5.Display.display(0, 0, 200, 28);
+    M5.Display.display(0, 0, 200, 29);
   } else {
     solar::renderClock(M5.Display, clockSnapshot);
     M5.Display.endWrite();
@@ -243,8 +263,8 @@ void shutdown() {
     solar::renderHeader(M5.Display, clockSnapshot, page, true);
     solar::renderFooter(M5.Display, snapshot, page, true);
     M5.Display.endWrite();
-    M5.Display.display(0, 0, 200, 28);
-    M5.Display.display(0, 186, 200, 14);
+    M5.Display.display(0, 0, 200, 29);
+    M5.Display.display(0, 184, 200, 16);
   }
   M5.Display.waitDisplay();
   Serial.printf(
@@ -348,6 +368,8 @@ void setup() {
                   ? static_cast<int>(storedPage)
                   : solar::PAGE_SOLAR_DIAL;
   page = savedPage;
+  const uint8_t storedLang = settings.getUChar("lang", solar::LANG_EN);
+  snapshot.lang = (storedLang <= solar::LANG_ZH) ? storedLang : solar::LANG_EN;
   settings.end();
   if (M5.Rtc.getDateTime().date.year > 2050) {
     message("MODEL ENDS IN 2050", "Hold EXT to set clock");
@@ -376,7 +398,7 @@ void setup() {
   }
   M5.update();
   lastInteraction = millis();
-  Serial.println("BROWSE 30s; UP/DOWN pages, MID about/info, PWR sleep");
+  Serial.println("BROWSE 30s; UP/DOWN pages, MID about/info/lang, PWR sleep");
 }
 
 void loop() {
@@ -392,7 +414,17 @@ void loop() {
     refresh();
     lastInteraction = millis();
   } else if (M5.BtnB.wasPressed()) {
-    showingHelp = !showingHelp;
+    if (page == solar::PAGE_SYSTEM) {
+      showingHelp = false;
+      snapshot.lang =
+          (snapshot.lang == solar::LANG_EN) ? solar::LANG_ZH : solar::LANG_EN;
+      if (settings.begin("ink-standby", false)) {
+        settings.putUChar("lang", snapshot.lang);
+        settings.end();
+      }
+    } else {
+      showingHelp = !showingHelp;
+    }
     refresh();
     lastInteraction = millis();
   }
