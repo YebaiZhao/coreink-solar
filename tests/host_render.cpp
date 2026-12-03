@@ -351,8 +351,14 @@ int main() {
       b.save("dist/previews/zh-sky.pbm");
     } else if (page == solar::PAGE_PLANET_TABLE) {
       b.save("dist/previews/zh-data.pbm");
+    } else if (page == solar::PAGE_MERCURY) {
+      b.save("dist/previews/zh-mercury.pbm");
+    } else if (page == solar::PAGE_VENUS) {
+      b.save("dist/previews/zh-venus.pbm");
     } else if (page == solar::PAGE_EARTH_MOON) {
       b.save("dist/previews/zh-earth-moon.pbm");
+    } else if (page == solar::PAGE_MARS) {
+      b.save("dist/previews/zh-mars.pbm");
     } else if (page == solar::PAGE_SATURN) {
       b.save("dist/previews/zh-saturn.pbm");
     } else if (page == solar::PAGE_SYSTEM) {

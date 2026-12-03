@@ -484,18 +484,225 @@ void renderPlanetTablePage(Display& d, const AstroCache& c, uint8_t lang) {
   text(d, 4, 173, "*EARTH: EM BARYCENTER");
 }
 
-template <class Display>
-void drawDiscPhase(Display& d, int cx, int cy, int r, double cosPhase, bool litRight) {
-  for (int dy = -r; dy <= r; ++dy) {
-    const double span = std::sqrt(static_cast<double>(r * r - dy * dy));
-    const double xTerm = cosPhase * span;
-    const int xMax = static_cast<int>(std::floor(span + 0.5));
-    for (int dx = -xMax; dx <= xMax; ++dx) {
-      const bool lit = litRight ? (dx >= -xTerm) : (dx <= xTerm);
-      if (!lit) {
-        d.drawPixel(cx + dx, cy + dy, kBlack);
+inline float clampf(float v, float lo, float hi) {
+  return (v < lo) ? lo : ((v > hi) ? hi : v);
+}
+
+inline float smoothstepf(float edge0, float edge1, float x) {
+  const float t = clampf((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+inline void sampleInnerPlanetSurface(int idx, float nx, float ny, float nz,
+                                     float& albedo, float& sx, float& sy) {
+  sx = 0.0f;
+  sy = 0.0f;
+  if (idx == 0) {
+    // Mercury: cratered silicate crust, bright ejecta rims, and Caloris-like basin.
+    struct Crater {
+      float cx, cy, cr, depth;
+    };
+    static constexpr Crater kCraters[] = {
+        {-0.28f, -0.18f, 0.30f, 0.42f},
+        {0.34f, -0.26f, 0.20f, 0.36f},
+        {0.16f, 0.32f, 0.24f, 0.38f},
+        {-0.42f, 0.30f, 0.16f, 0.30f},
+        {0.02f, -0.04f, 0.13f, 0.28f},
+        {0.46f, 0.12f, 0.14f, 0.28f},
+        {-0.10f, -0.52f, 0.15f, 0.28f},
+        {-0.14f, 0.56f, 0.13f, 0.26f},
+        {0.26f, -0.58f, 0.11f, 0.24f},
+    };
+    float baseAlb =
+        0.72f + 0.13f * std::sin(3.4f * nx + 1.9f * ny) *
+                    std::cos(2.9f * ny - 1.6f * nx);
+    for (const auto& c : kCraters) {
+      const float dx = nx - c.cx;
+      const float dy = ny - c.cy;
+      const float d = std::sqrt(dx * dx + dy * dy);
+      if (d < c.cr * 1.25f) {
+        const float u = d / c.cr;
+        if (u < 0.85f) {
+          const float bowl = (0.85f - u) / 0.85f;
+          baseAlb -= 0.14f * bowl;
+          if (d > 1e-4f) {
+            const float slope = c.depth * (u / 0.85f);
+            sx += slope * (dx / d);
+            sy += slope * (dy / d);
+          }
+        } else {
+          const float rim = 1.0f - std::abs(u - 0.96f) / 0.29f;
+          if (rim > 0.0f) {
+            baseAlb += 0.20f * rim;
+            if (d > 1e-4f) {
+              sx -= 0.24f * rim * (dx / d);
+              sy -= 0.24f * rim * (dy / d);
+            }
+          }
+        }
       }
     }
+    albedo = clampf(baseAlb, 0.42f, 0.98f);
+    return;
+  }
+
+  if (idx == 1) {
+    // Venus: dense CO2 shroud with smooth UV chevron cloud bands.
+    const float chev =
+        0.60f * std::cos(9.0f * ny + 1.80f * std::cos(2.6f * nx) - 0.5f * nx) +
+        0.40f * std::sin(5.2f * ny - 1.25f * std::abs(nx) + 0.4f);
+    albedo = clampf(0.82f + 0.18f * chev, 0.52f, 1.0f);
+    return;
+  }
+
+  // Mars: ~18 deg axis tilt, bright white North Polar Cap, and dark basaltic plains.
+  const float u = nx * 0.951f - ny * 0.309f;
+  const float v = nx * 0.309f + ny * 0.951f;
+  const float capEdge = -0.70f + 0.045f * std::sin(5.0f * u);
+  if (v < capEdge) {
+    albedo = 1.0f;
+    return;
+  }
+  struct DarkRegion {
+    float cx, cy, rx, ry, weight;
+  };
+  static constexpr DarkRegion kMaria[] = {
+      {0.18f, 0.06f, 0.25f, 0.35f, 0.56f},   // Syrtis Major wedge
+      {-0.32f, -0.22f, 0.30f, 0.24f, 0.42f}, // Mare Acidalia
+      {-0.18f, 0.32f, 0.42f, 0.22f, 0.44f},  // Equatorial dark belt
+      {0.46f, 0.24f, 0.24f, 0.20f, 0.36f},   // Mare Tyrrhenum
+  };
+  float dust = 0.89f + 0.05f * std::sin(6.5f * u) * std::cos(5.5f * v);
+  if (v < capEdge + 0.08f) {
+    dust -= 0.18f;  // Dark circumpolar sand belt highlighting white cap
+  }
+  for (const auto& m : kMaria) {
+    const float dx = (u - m.cx) / m.rx;
+    const float dy = (v - m.cy) / m.ry;
+    const float r2 = dx * dx + dy * dy;
+    if (r2 < 1.4f) {
+      dust -= m.weight * std::exp(-2.1f * r2);
+    }
+  }
+  const float relief = 0.09f * std::cos(9.0f * u + 3.0f * v);
+  sx = relief;
+  sy = 0.06f * std::sin(8.0f * v - 2.0f * u);
+  albedo = clampf(dust, 0.32f, 0.96f);
+  (void)nz;
+}
+
+template <class Display>
+void renderDetailedInnerPlanet(Display& d, int cx, int cy, int r, int idx,
+                               double phaseAngleDeg, bool litRight) {
+  const float phase = static_cast<float>(phaseAngleDeg * rad);
+  const float sinPhase = std::sin(phase);
+  float lx = (litRight ? 1.0f : -1.0f) * sinPhase;
+  float ly = -0.10f * sinPhase;
+  float lz = std::cos(phase);
+  const float invL = 1.0f / std::sqrt(lx * lx + ly * ly + lz * lz);
+  lx *= invL;
+  ly *= invL;
+  lz *= invL;
+
+  const float invR = 1.0f / static_cast<float>(r);
+  const int width = 2 * r + 1;
+  const int r2Max = r * r;
+  const float kBaseDark = (idx == 1) ? 0.04f : 0.06f;
+  const float termLow = (idx == 1) ? -0.24f : ((idx == 3) ? -0.18f : -0.12f);
+  const float termHigh = (idx == 1) ? 0.48f : ((idx == 3) ? 0.40f : 0.32f);
+  const float slopeMix = (idx == 0) ? 0.38f : ((idx == 3) ? 0.20f : 0.0f);
+
+  float errBuf[2][56]{};
+  uint8_t rowBlack[56]{};
+  float* errCur = errBuf[0];
+  float* errNxt = errBuf[1];
+
+  for (int row = 0; row < width; ++row) {
+    const int dy = row - r;
+    const int xSpan =
+        static_cast<int>(std::sqrt(static_cast<float>(r2Max - dy * dy)));
+    const int cMin = r - xSpan;
+    const int cMax = r + xSpan;
+    std::fill(errNxt, errNxt + width, 0.0f);
+
+    const float ny = dy * invR;
+    const float nyTerm = 1.0f - ny * ny;
+    const float yLight = ny * ly;
+    const int dir = (row & 1) ? -1 : 1;
+    const int startCol = (dir > 0) ? cMin : cMax;
+    const int endCol = (dir > 0) ? (cMax + 1) : (cMin - 1);
+
+    for (int col = startCol; col != endCol; col += dir) {
+      const float nx = (col - r) * invR;
+      const float z2 = nyTerm - nx * nx;
+      const float nz = (z2 > 0.0f) ? std::sqrt(z2) : 0.0f;
+      const float ndotl0 = nx * lx + yLight + nz * lz;
+
+      float albedo = 0.8f;
+      float sx = 0.0f;
+      float sy = 0.0f;
+      sampleInnerPlanetSurface(idx, nx, ny, nz, albedo, sx, sy);
+
+      const float px = nx + sx;
+      const float py = ny + sy;
+      const float invLen = 1.0f / std::sqrt(px * px + py * py + nz * nz);
+      const float ndotl = (px * lx + py * ly + nz * lz) * invLen;
+
+      const float eff = ndotl0 + slopeMix * (ndotl - ndotl0);
+      const float softTerm = smoothstepf(termLow, termHigh, eff);
+
+      const float ndPos = std::max(0.0f, ndotl0);
+      float dayShade = 1.0f;
+      if (idx == 1) {
+        dayShade = 0.52f + 0.48f * std::pow(nz, 0.45f);
+      } else {
+        const float relief =
+            clampf((ndotl + 0.16f) / (ndPos + 0.16f), 0.48f, 1.34f);
+        const float limb = (idx == 3)
+                               ? (0.74f + 0.26f * std::pow(nz, 0.30f))
+                               : clampf(0.84f + 0.16f * ndPos /
+                                                    (ndPos + 0.22f * nz + 0.05f),
+                                        0.80f, 1.0f);
+        dayShade = limb * relief;
+      }
+
+      const float dayTarget = clampf(albedo * dayShade, 0.0f, 1.0f);
+      const float nightTarget = kBaseDark * (0.45f + 0.55f * albedo);
+      const float target = nightTarget + (dayTarget - nightTarget) * softTerm;
+
+      const float sample = clampf(target + errCur[col], 0.0f, 1.0f);
+      const bool isWhite = sample >= 0.5f;
+      const float err = sample - (isWhite ? 1.0f : 0.0f);
+      rowBlack[col] = isWhite ? 0 : 1;
+
+      const int cFwd = col + dir;
+      const int cBack = col - dir;
+      if (cFwd >= cMin && cFwd <= cMax) {
+        errCur[cFwd] += err * (7.0f / 16.0f);
+      }
+      if (cBack >= 0 && cBack < width) {
+        errNxt[cBack] += err * (3.0f / 16.0f);
+      }
+      errNxt[col] += err * (5.0f / 16.0f);
+      if (cFwd >= 0 && cFwd < width) {
+        errNxt[cFwd] += err * (1.0f / 16.0f);
+      }
+    }
+
+    int col = cMin;
+    while (col <= cMax) {
+      if (!rowBlack[col]) {
+        ++col;
+        continue;
+      }
+      const int runStart = col;
+      while (col <= cMax && rowBlack[col]) {
+        ++col;
+      }
+      d.fillRect(cx - r + runStart, cy + dy, col - runStart, 1, kBlack);
+    }
+
+    std::swap(errCur, errNxt);
   }
   d.drawCircle(cx, cy, r, kBlack);
 }
@@ -506,9 +713,9 @@ void renderInnerPlanetPage(Display& d, const AstroCache& c, int idx, uint8_t lan
   const Planet& p = c.planets[idx];
   const Planet& ear = c.planets[2];
   constexpr int cx = 50;
-  constexpr int cy = 82;
-  const double rEar = (idx == 3) ? 23.0 : 38.0;
-  const double aPx = (idx == 0) ? 22.0 : ((idx == 1) ? 27.0 : 37.0);
+  constexpr int cy = 77;
+  const double rEar = (idx == 3) ? 22.0 : 36.0;
+  const double aPx = (idx == 0) ? 21.0 : ((idx == 1) ? 26.0 : 35.0);
 
   drawDottedCircle(d, cx, cy, static_cast<int>(rEar));
 
@@ -541,63 +748,59 @@ void renderInnerPlanetPage(Display& d, const AstroCache& c, int idx, uint8_t lan
   char line[32];
   if (lang == LANG_ZH) {
     std::snprintf(line, sizeof(line), "黄经 %5.1f°", displayLongitude(det.helioLon));
-    drawZhText(d, 102, 35, line);
+    drawZhText(d, 102, 33, line);
     std::snprintf(line, sizeof(line), "日距 %5.3fAU", det.helioDist);
-    drawZhText(d, 102, 50, line);
+    drawZhText(d, 102, 48, line);
     std::snprintf(line, sizeof(line), "地距 %5.3fAU", det.geoDist);
-    drawZhText(d, 102, 65, line);
+    drawZhText(d, 102, 63, line);
     std::snprintf(line, sizeof(line), "距角 %4.1f°%s", det.elongationDeg,
                   det.eveningStar ? "东" : "西");
-    drawZhText(d, 102, 80, line);
+    drawZhText(d, 102, 78, line);
     std::snprintf(line, sizeof(line), "照亮  %3d%%",
                   static_cast<int>(std::lround(det.illumination * 100.0)));
-    drawZhText(d, 102, 95, line);
+    drawZhText(d, 102, 93, line);
     std::snprintf(line, sizeof(line), "光时 %4.1fm", det.lightMinutes);
-    drawZhText(d, 102, 110, line);
+    drawZhText(d, 102, 108, line);
 
-    drawDottedLine(d, 6, 134, 194, 134);
-    drawDiscPhase(d, 26, 158, 16, std::cos(det.phaseAngleDeg * rad), det.eveningStar);
+    drawDottedLine(d, 6, 126, 194, 126);
+    renderDetailedInnerPlanet(d, 29, 155, 22, idx, det.phaseAngleDeg, det.eveningStar);
 
     std::snprintf(line, sizeof(line), "公转 %3d%%",
                   static_cast<int>(std::lround(det.orbitFrac * 100.0)));
-    drawZhText(d, 54, 143, line);
+    drawZhText(d, 58, 140, line);
     std::snprintf(line, sizeof(line), "%ld天/周", std::lround(det.periodDays));
-    drawZhRight(d, 194, 143, line);
+    drawZhRight(d, 194, 140, line);
 
     std::snprintf(line, sizeof(line), "相角 %5.1f°", det.phaseAngleDeg);
-    drawZhText(d, 54, 160, line);
-    drawZhRight(d, 194, 160, det.eveningStar ? "傍晚昏星" : "清晨晨星");
+    drawZhText(d, 58, 159, line);
+    drawZhRight(d, 194, 159, det.eveningStar ? "傍晚昏星" : "清晨晨星");
     return;
   }
 
   std::snprintf(line, sizeof(line), "LON   %5.1fd", displayLongitude(det.helioLon));
-  text(d, 102, 38, line);
+  text(d, 102, 35, line);
   std::snprintf(line, sizeof(line), "SUN  %5.3fAU", det.helioDist);
-  text(d, 102, 53, line);
+  text(d, 102, 50, line);
   std::snprintf(line, sizeof(line), "GEO  %5.3fAU", det.geoDist);
-  text(d, 102, 68, line);
+  text(d, 102, 65, line);
   std::snprintf(line, sizeof(line), "ELONG %4.1f%c", det.elongationDeg, det.eveningStar ? 'E' : 'W');
-  text(d, 102, 83, line);
+  text(d, 102, 80, line);
   std::snprintf(line, sizeof(line), "ILLUM   %3d%%", static_cast<int>(std::lround(det.illumination * 100.0)));
-  text(d, 102, 98, line);
+  text(d, 102, 95, line);
   std::snprintf(line, sizeof(line), "LIGHT  %4.1fm", det.lightMinutes);
-  text(d, 102, 113, line);
+  text(d, 102, 110, line);
 
-  drawDottedLine(d, 6, 134, 194, 134);
-  drawDiscPhase(d, 26, 158, 16, std::cos(det.phaseAngleDeg * rad), det.eveningStar);
+  drawDottedLine(d, 6, 126, 194, 126);
+  renderDetailedInnerPlanet(d, 29, 155, 22, idx, det.phaseAngleDeg, det.eveningStar);
 
   std::snprintf(line, sizeof(line), "ORBIT  %3d%%", static_cast<int>(std::lround(det.orbitFrac * 100.0)));
-  text(d, 54, 146, line);
+  text(d, 58, 142, line);
   std::snprintf(line, sizeof(line), "%ldd YEAR", std::lround(det.periodDays));
-  textRight(d, 194, 146, line);
+  textRight(d, 194, 142, line);
 
   std::snprintf(line, sizeof(line), "PHASE %5.1fd", det.phaseAngleDeg);
-  text(d, 54, 162, line);
-  textRight(d, 194, 162, det.eveningStar ? "EVENING" : "MORNING");
-}
-
-inline float clampf(float v, float lo, float hi) {
-  return (v < lo) ? lo : ((v > hi) ? hi : v);
+  text(d, 58, 160, line);
+  textRight(d, 194, 160, det.eveningStar ? "EVENING" : "MORNING");
 }
 
 inline const float* moonAlbedoLut() {
