@@ -1,0 +1,29 @@
+name: Firmware build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coreink:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: ./scripts/setup
+      - run: ./scripts/check-render
+      - run: ./scripts/build-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coreink-solar-firmware
+          path: |
+            dist/*-full.bin
+            dist/*-full.bin.sha256
+          if-no-files-found: error
