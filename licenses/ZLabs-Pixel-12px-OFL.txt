@@ -1,0 +1,17 @@
+ZLabs Pixel 12px (Z工坊像素黑体 12px)
+
+Source repository:
+https://github.com/Astro-2539/ZLabs-Pixel-12px
+
+License: SIL Open Font License, Version 1.1 (OFL-1.1)
+Reserved Font Name: "Z工坊/ZLabs"
+
+Copyright holders: Astro-2539 and ZLabs Pixel 12px contributors.
+
+This firmware embeds an offline 1-bit bitmap glyph subset extracted from
+ZLabsPixel_12px_M_CN.ttf into src/cn_font.hpp using scripts/bake_cn_font.py,
+permitted under SIL OFL 1.1. Standalone font files are not redistributed or
+sold separately.
+
+Full SIL OFL 1.1 text:
+https://openfontlicense.org/
