@@ -155,6 +155,13 @@ void refresh(bool initial = false) {
   M5.Display.display(0, 0, 200, 200);
   M5.Display.waitDisplay();
   if (initial) {
+    // Tie the border electrode (VBD) to VCOM (0V differential) before entering
+    // epd_fast so subsequent Mode 2 refreshes do not drift the white border gray.
+    M5.Display.startWrite();
+    M5.Display.writeCommand(0x3C);
+    M5.Display.writeData(0x80);
+    M5.Display.endWrite();
+
     // D67 panels need a one-time buffer transition from quality to fast.
     // Do that while opening the screen, so the first paging gesture is fast too.
     M5.Display.setEpdMode(epd_mode_t::epd_fast);
