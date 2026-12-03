@@ -21,7 +21,7 @@
 ./scripts/pio run -e coreink -t upload
 ```
 
-首次使用时，在设备的校时界面通过 **115200 波特率**串口发送一行本地时间与 UTC 偏移。以后可按住顶部 **EXT** 键，再按侧边电源键进入校时界面。
+首次使用时，在设备的校时界面用任意串口工具（如浏览器 Web Serial 串口终端、Arduino IDE / VS Code 串口监视器、PuTTY、CoolTerm，或 macOS/Linux 的 `screen <串口> 115200`）以 **115200 波特率**发送一行本地时间与 UTC 偏移并回车。以后可按住顶部 **EXT** 键，再按侧边电源键进入校时界面。
 
 ```text
 SET 2026-12-03 17:30:00 +08:00

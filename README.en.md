@@ -21,7 +21,7 @@ To build and flash from source, install Python 3.9+ and Git, then run these comm
 ./scripts/pio run -e coreink -t upload
 ```
 
-On first use, send one line with your local time and UTC offset to the clock setup screen over serial at **115200 baud**. To reopen clock setup later, hold the top **EXT** button while pressing the side power button.
+On first use, open any serial terminal at **115200 baud** (such as a Web Serial terminal in Chrome/Edge, the Arduino IDE or VS Code Serial Monitor, PuTTY, CoolTerm, or `screen <port> 115200` on macOS/Linux) and send one line with your local time and UTC offset followed by a newline. To reopen clock setup later, hold the top **EXT** button while pressing the side power button.
 
 ```text
 SET 2026-12-03 17:30:00 +08:00

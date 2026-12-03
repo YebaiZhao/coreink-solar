@@ -2,11 +2,11 @@
 
 ## 范围与当前状态
 
-这是 M5Stack CoreInk 的独立 PlatformIO 固件，当前 1.3.1。先读 README.md、docs/design.md、docs/validation.md，再查看相关源文件和 Git 状态。
+这是 M5Stack CoreInk 的独立 PlatformIO 固件，当前 1.4.0。先读 README.md、docs/design.md、docs/validation.md，再查看相关源文件和 Git 状态。
 
 本机若存在 `.local/CONVERSATION_HANDOFF.md`，开始工作前一并阅读；其中保存完整的需求演进、已踩坑、证据与接续上下文。它被 Git 忽略，不复制到公共文档或上传。
 
-- 源码位于 src/；既有设备已经刷入 1.3.1，迁移目录本身不代表再次烧录。
+- 源码位于 src/；迁移目录或更新文档本身不代表再次烧录。
 - 太阳系俯视图使用 JPL 近似星历，不是地面天空图。压缩绘图半径须保留说明，不将其称为真实距离比例。
 - 保留 200×200、黑白、实际位图字模的限制。UI 变更必须看像素预览，不能仅根据放大的 HTML 概念稿判断可读性。
 - 顶栏左侧以二倍大字显示当前页标题，右侧活跃时显示 `AWAKE` 线框、时间与日期，休眠时用反色 `SLEEP` 替换右上角时间并保留日期；底栏保持单行，包含操作提示与无百分比电池图标。

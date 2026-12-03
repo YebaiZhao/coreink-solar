@@ -146,7 +146,7 @@ int main() {
   s.minute = 6;
   s.second = 16;
   s.charging = false;
-  s.sys = {"1.3.1", "2026-12-02", "ESP32-PICO-D4", 240, 4, 248, false, false};
+  s.sys = {"1.4.0", "2026-12-03", "ESP32-PICO-D4", 240, 4, 248, false, false};
 
   assert(std::abs(solar::julianDate(s) - 2461376.629351852) < 1e-8);
 
