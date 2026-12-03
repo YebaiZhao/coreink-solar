@@ -170,4 +170,4 @@ python3 scripts/bake_cn_font.py --font /path/to/ZLabsPixel_12px_M_CN.ttf  # 可�
 
 可分享内容是源码、脚本、文档、像素预览和第三方许可声明。`.tools/`、`.pio/`、`.local/`、`dist/`、日志、二进制固件、ZIP 包和环境文件不会进入 Git；固件计划通过 GitHub Release 分发。
 
-本工程原创代码的开源许可证尚待确定，当前只是本地整理，未创建远程仓库或发布。第三方代码及字模的许可见 [licenses](licenses/)。正式公开前需补齐项目级许可证。
+项目原创代码采用 [MIT 许可证](LICENSE)。第三方代码、字体和数据保留各自的许可和来源声明，见 [licenses](licenses/)。
