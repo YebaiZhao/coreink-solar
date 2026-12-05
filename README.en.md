@@ -37,7 +37,7 @@ After running `./scripts/setup`, you can also sync your computer's local time an
 | Rocker up / down | Cycle through the 12 main screens |
 | Rocker center | Open About on the dial, read the glossary on astronomy screens, or switch between English and Chinese on `SYSTEM` |
 
-The device sleeps after 30 seconds of inactivity, leaving the current page visible. It refreshes the saved page at local midnight. While awake, the clock updates once per minute.
+The device sleeps after 30 seconds of inactivity, leaving the current page visible. It refreshes the saved page automatically by screen cadence: every 3 hours on Jupiter, every 6 hours on Moon and Neptune, and daily at local midnight on all other pages. While awake, the clock updates once per minute.
 
 `SOLAR` plots heliocentric longitude with compressed distances. `SKY` shows planetary directions relative to the Sun as seen from Earth. `PLANETS` lists all eight planets. Individual views include 3D shaded phase discs for Mercury, Venus, and Mars, the lunar phase, the Galilean moons, Saturn's ring opening, and Triton. `SYSTEM` shows device status and a voltage-based battery estimate.
 

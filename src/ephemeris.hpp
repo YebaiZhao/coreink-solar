@@ -21,6 +21,68 @@ enum Page : int {
   kPageCount = 12,
 };
 
+inline int pageRefreshHours(int page) {
+  if (page == PAGE_JUPITER) {
+    return 3;
+  }
+  if (page == PAGE_EARTH_MOON || page == PAGE_NEPTUNE) {
+    return 6;
+  }
+  return 24;
+}
+
+struct WakeDateTime {
+  int year;
+  int month;
+  int day;
+  int hour;
+  int minute;
+};
+
+inline bool isLeapYear(int y) {
+  return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+}
+
+inline int daysInMonth(int y, int m) {
+  static constexpr int kDays[12] = {31, 28, 31, 30, 31, 30,
+                                    31, 31, 30, 31, 30, 31};
+  if (m == 2 && isLeapYear(y)) {
+    return 29;
+  }
+  return (m >= 1 && m <= 12) ? kDays[m - 1] : 30;
+}
+
+inline WakeDateTime nextPageWake(int year, int month, int day, int hour,
+                                 int minute, int second, int page) {
+  auto advanceDay = [](int& y, int& m, int& d) {
+    ++d;
+    if (d > daysInMonth(y, m)) {
+      d = 1;
+      ++m;
+      if (m > 12) {
+        m = 1;
+        ++y;
+      }
+    }
+  };
+
+  if (minute == 59 && second >= 55) {
+    ++hour;
+    if (hour >= 24) {
+      hour -= 24;
+      advanceDay(year, month, day);
+    }
+  }
+
+  const int interval = pageRefreshHours(page);
+  int nextHour = ((hour / interval) + 1) * interval;
+  if (nextHour >= 24) {
+    nextHour -= 24;
+    advanceDay(year, month, day);
+  }
+  return {year, month, day, nextHour, 0};
+}
+
 // NASA/JPL approximate positions, Table 1 (1800-2050), J2000 ecliptic.
 // https://ssd.jpl.nasa.gov/planets/approx_pos.html
 constexpr double base[8][6] = {

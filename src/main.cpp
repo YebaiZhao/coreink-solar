@@ -280,18 +280,6 @@ void shutdown() {
   ESP_ERROR_CHECK(gpio_wakeup_enable(GPIO_NUM_27, GPIO_INTR_LOW_LEVEL));
   ESP_ERROR_CHECK(esp_sleep_enable_gpio_wakeup());
 
-  const auto now = M5.Rtc.getDateTime();
-  tm tomorrow = {};
-  tomorrow.tm_year = now.date.year - 1900;
-  tomorrow.tm_mon = now.date.month - 1;
-  tomorrow.tm_mday = now.date.date + 1;
-  mktime(&tomorrow);
-  m5::rtc_date_t next(tomorrow.tm_year + 1900, tomorrow.tm_mon + 1, tomorrow.tm_mday);
-  char tz[8];
-  solar::formatUtcOffset(snapshot.tzOffsetMin, tz, sizeof(tz));
-  Serial.printf("SHUTDOWN next %04d-%02d-%02d 00:00 %s\n", next.year, next.month, next.date, tz);
-  Serial.flush();
-
   // Power down the EPD analog HV booster cleanly and wait for BUSY to clear
   // before timerSleep() cuts power.
   M5.Display.powerSaveOn();
@@ -304,10 +292,22 @@ void shutdown() {
   M5.Display.waitDisplay();
   delay(100);
 
+  const auto now = M5.Rtc.getDateTime();
+  const auto wake = solar::nextPageWake(
+      now.date.year, now.date.month, now.date.date,
+      now.time.hours, now.time.minutes, now.time.seconds, page);
+  char tz[8];
+  solar::formatUtcOffset(snapshot.tzOffsetMin, tz, sizeof(tz));
+  Serial.printf("SHUTDOWN next %04d-%02d-%02d %02d:%02d %s (%dh)\n",
+                wake.year, wake.month, wake.day, wake.hour, wake.minute,
+                tz, solar::pageRefreshHours(page));
+  Serial.flush();
+
 #ifdef STANDBY_TEST_SECONDS
   M5.Power.timerSleep(STANDBY_TEST_SECONDS);
 #else
-  M5.Power.timerSleep(next, m5::rtc_time_t(0, 0, 0));
+  M5.Power.timerSleep(m5::rtc_date_t(wake.year, wake.month, wake.day),
+                      m5::rtc_time_t(wake.hour, wake.minute, 0));
 #endif
 }
 }  // namespace

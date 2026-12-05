@@ -136,6 +136,36 @@ int main() {
   assert(solar::displayLongitude(0.0) == 0.0);
   assert(std::abs(solar::displayLongitude(123.44) - 123.4) < 1e-9);
 
+  assert(solar::pageRefreshHours(solar::PAGE_JUPITER) == 3);
+  assert(solar::pageRefreshHours(solar::PAGE_EARTH_MOON) == 6);
+  assert(solar::pageRefreshHours(solar::PAGE_NEPTUNE) == 6);
+  assert(solar::pageRefreshHours(solar::PAGE_SOLAR_DIAL) == 24);
+  assert(solar::pageRefreshHours(solar::PAGE_SATURN) == 24);
+  assert(solar::pageRefreshHours(solar::PAGE_SYSTEM) == 24);
+
+  {
+    auto w = solar::nextPageWake(2026, 12, 6, 0, 0, 2, solar::PAGE_JUPITER);
+    assert(w.year == 2026 && w.month == 12 && w.day == 6 && w.hour == 3 && w.minute == 0);
+    w = solar::nextPageWake(2026, 12, 31, 21, 0, 2, solar::PAGE_JUPITER);
+    assert(w.year == 2027 && w.month == 1 && w.day == 1 && w.hour == 0 && w.minute == 0);
+    w = solar::nextPageWake(2026, 12, 6, 2, 59, 56, solar::PAGE_JUPITER);
+    assert(w.year == 2026 && w.month == 12 && w.day == 6 && w.hour == 6 && w.minute == 0);
+
+    w = solar::nextPageWake(2026, 12, 6, 5, 30, 0, solar::PAGE_EARTH_MOON);
+    assert(w.year == 2026 && w.month == 12 && w.day == 6 && w.hour == 6 && w.minute == 0);
+    w = solar::nextPageWake(2026, 12, 6, 6, 0, 0, solar::PAGE_NEPTUNE);
+    assert(w.year == 2026 && w.month == 12 && w.day == 6 && w.hour == 12 && w.minute == 0);
+    w = solar::nextPageWake(2026, 12, 6, 18, 0, 1, solar::PAGE_EARTH_MOON);
+    assert(w.year == 2026 && w.month == 12 && w.day == 7 && w.hour == 0 && w.minute == 0);
+
+    w = solar::nextPageWake(2026, 12, 6, 0, 0, 3, solar::PAGE_SOLAR_DIAL);
+    assert(w.year == 2026 && w.month == 12 && w.day == 7 && w.hour == 0 && w.minute == 0);
+    w = solar::nextPageWake(2028, 2, 28, 23, 0, 0, solar::PAGE_SATURN);
+    assert(w.year == 2028 && w.month == 2 && w.day == 29 && w.hour == 0 && w.minute == 0);
+    w = solar::nextPageWake(2028, 2, 29, 23, 0, 0, solar::PAGE_SYSTEM);
+    assert(w.year == 2028 && w.month == 3 && w.day == 1 && w.hour == 0 && w.minute == 0);
+  }
+
   solar::Snapshot s{};
   s.year = 2026;
   s.month = 12;
