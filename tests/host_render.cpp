@@ -387,7 +387,9 @@ int main() {
         assert(awake[y][x] == b.pixels[y][x]);
       }
     }
-    if (page == solar::PAGE_SKY) {
+    if (page == solar::PAGE_SOLAR_DIAL) {
+      b.save("dist/previews/zh-home-sleep.pbm");
+    } else if (page == solar::PAGE_SKY) {
       b.save("dist/previews/zh-sky-sleep.pbm");
     }
   }

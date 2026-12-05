@@ -268,28 +268,19 @@ void renderHeader(Display& d, const Snapshot& s, int page, bool sleeping,
                           : pageTitle(page, s.lang);
   if (zh) {
     drawZhText(d, 4, 1, title, 2, kBlack);
-    if (sleeping) {
-      d.fillRect(166, 0, 30, 14, kBlack);
-      drawZhText(d, 169, 1, "休眠", 1, kWhite);
-    } else {
-      d.drawRect(134, 0, 28, 14, kBlack);
-      drawZhText(d, 136, 1, "唤醒", 1, kBlack);
-      renderClock(d, s);
-    }
   } else {
     d.setTextSize(2);
     text(d, 4, 6, title);
-    d.setTextSize(1);
-    if (sleeping) {
-      d.fillRect(163, 1, 33, 11, kBlack);
-      d.setTextColor(kWhite, kBlack);
-      text(d, 165, 3, "SLEEP");
-      d.setTextColor(kBlack, kWhite);
-    } else {
-      d.drawRect(129, 1, 33, 11, kBlack);
-      text(d, 131, 3, "AWAKE");
-      renderClock(d, s);
-    }
+  }
+
+  char pageStr[16];
+  std::snprintf(pageStr, sizeof(pageStr), "%d/%d", page + 1, kPageCount);
+  d.setTextSize(1);
+  if (sleeping) {
+    textRight(d, rightEdge, 3, pageStr);
+  } else {
+    textRight(d, 159, 3, pageStr);
+    renderClock(d, s);
   }
 
   char line[16];
@@ -307,45 +298,52 @@ void renderFooter(Display& d, const Snapshot& s, int page, bool sleeping,
   d.fillRect(0, 184, 200, 16, kWhite);
   d.drawLine(4, 184, 195, 184, kBlack);
 
-  char line[16];
-  std::snprintf(line, sizeof(line), "%d/%d", page + 1, kPageCount);
-
   if (sleeping) {
-    drawPowerIcon(d, 4, 189);
     if (zh) {
-      drawZhText(d, 14, 187, "按侧键唤醒", 1, kBlack);
+      d.fillRect(4, 184, 27, 16, kBlack);
+      drawZhText(d, 6, 186, "休眠", 1, kWhite);
+      drawPowerIcon(d, 38, 188);
+      drawZhText(d, 47, 186, "按侧键唤醒", 1, kBlack);
     } else {
-      text(d, 14, 189, "PWR TO WAKE");
+      d.fillRect(4, 184, 33, 16, kBlack);
+      d.setTextColor(kWhite, kBlack);
+      text(d, 6, 189, "SLEEP");
+      d.setTextColor(kBlack, kWhite);
+      drawPowerIcon(d, 41, 189);
+      text(d, 50, 189, "PWR TO WAKE");
     }
-    textRight(d, 168, 189, line);
+  } else if (zh) {
+    const char* midZh =
+        (page == PAGE_SYSTEM)
+            ? "语言"
+            : (showingHelp ? "返回"
+                           : ((page == PAGE_SOLAR_DIAL) ? "关于" : "说明"));
+    drawZhText(d, 6, 186, "活跃", 1, kBlack);
+    d.drawLine(30, 184, 30, 199, kBlack);
+    drawPowerIcon(d, 38, 188);
+    drawZhText(d, 47, 186, "休眠", 1, kBlack);
+    drawUpIcon(d, 82, 189);
+    drawDownIcon(d, 88, 189);
+    drawZhText(d, 95, 186, "切换", 1, kBlack);
+    drawDotIcon(d, 131, 189);
+    drawZhText(d, 138, 186, midZh, 1, kBlack);
   } else {
-    drawUpIcon(d, 4, 190);
-    drawDownIcon(d, 11, 190);
-    text(d, 19, 189, line);
-
-    if (zh) {
-      const char* midZh =
-          (page == PAGE_SYSTEM)
-              ? "语言"
-              : (showingHelp ? "返回"
-                             : ((page == PAGE_SOLAR_DIAL) ? "关于" : "说明"));
-      drawDotIcon(d, 58, 190);
-      drawZhText(d, 66, 187, midZh, 1, kBlack);
-      drawPowerIcon(d, 108, 189);
-      drawZhText(d, 118, 187, "休眠", 1, kBlack);
-    } else {
-      const char* midLabel =
-          (page == PAGE_SYSTEM)
-              ? "LANG"
-              : (showingHelp ? "BACK"
-                             : ((page == PAGE_SOLAR_DIAL) ? "ABOUT" : "INFO"));
-      drawDotIcon(d, 60, 190);
-      text(d, 68, 189, midLabel);
-      drawPowerIcon(d, 114, 189);
-      text(d, 124, 189, "SLEEP");
-    }
+    const char* midLabel =
+        (page == PAGE_SYSTEM)
+            ? "LANG"
+            : (showingHelp ? "BACK"
+                           : ((page == PAGE_SOLAR_DIAL) ? "ABOUT" : "INFO"));
+    text(d, 6, 189, "AWAKE");
+    d.drawLine(36, 184, 36, 199, kBlack);
+    drawPowerIcon(d, 41, 189);
+    text(d, 50, 189, "SLEEP");
+    drawUpIcon(d, 85, 190);
+    drawDownIcon(d, 91, 190);
+    text(d, 98, 189, "PAGE");
+    drawDotIcon(d, 129, 190);
+    text(d, 136, 189, midLabel);
   }
-  drawBatteryIcon(d, 178, 189, s.battery, s.charging);
+  drawBatteryIcon(d, 178, zh ? 188 : 189, s.battery, s.charging);
 }
 
 inline const char* planetCharZh(int idx) {
