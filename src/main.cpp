@@ -140,7 +140,7 @@ void setD67BorderWaveform(uint8_t value) {
   M5.Display.endWrite();
 }
 
-void refresh(bool initial = false) {
+void refresh(bool initial = false, bool forSleep = false) {
   const auto now = M5.Rtc.getDateTime();
   snapshot.year = now.date.year;
   snapshot.month = now.date.month;
@@ -171,13 +171,13 @@ void refresh(bool initial = false) {
   if (showingHelp) {
     solar::renderHelp(M5.Display, snapshot, page);
   } else {
-    solar::render(M5.Display, snapshot, astroCache, page);
+    solar::render(M5.Display, snapshot, astroCache, page, forSleep);
   }
   M5.Display.endWrite();
   const uint32_t renderMs = millis() - renderStartMs;
   M5.Display.display(0, 0, 200, 200);
   M5.Display.waitDisplay();
-  if (initial) {
+  if (initial && !forSleep) {
     // On SSD1681 (D67), tie border VBD to VCOM (0V differential) before entering
     // epd_fast so subsequent Mode 2 refreshes do not drift the white border gray.
     setD67BorderWaveform(0x80);
@@ -193,7 +193,7 @@ void refresh(bool initial = false) {
   Serial.printf(
       "PAGE %d (%s) mode=%s calc=%s render=%lums %04d-%02d-%02d %02d:%02d:%02d %s %dmV ~%d%%\n",
       page + 1, solar::pageTitle(page),
-      initial ? "initial-quality" : "fast",
+      forSleep ? "alarm-quality" : (initial ? "initial-quality" : "fast"),
       calculated ? "yes" : "cached",
       static_cast<unsigned long>(renderMs),
       snapshot.year, snapshot.month, snapshot.day,
@@ -243,33 +243,37 @@ void updateClock() {
       dateChanged ? "header" : "165x2+32x10");
 }
 
-void shutdown() {
+void shutdown(bool alreadySleeping = false) {
   while (digitalRead(27) == LOW) {
     delay(10);
   }
-  // Leave an explicit retained state before the panel and main power shut down.
-  M5.Display.setEpdMode(epd_mode_t::epd_fast);
-  if (showingHelp) {
-    showingHelp = false;
-    solar::ensurePageData(snapshot, astroCache, page);
-    M5.Display.startWrite();
-    solar::render(M5.Display, snapshot, astroCache, page);
-    solar::renderHeader(M5.Display, clockSnapshot, page, true);
-    solar::renderFooter(M5.Display, snapshot, page, true);
-    M5.Display.endWrite();
-    M5.Display.display(0, 0, 200, 200);
+  if (!alreadySleeping) {
+    // Leave an explicit retained state before the panel and main power shut down.
+    M5.Display.setEpdMode(epd_mode_t::epd_fast);
+    if (showingHelp) {
+      showingHelp = false;
+      solar::ensurePageData(snapshot, astroCache, page);
+      M5.Display.startWrite();
+      solar::render(M5.Display, snapshot, astroCache, page, true);
+      M5.Display.endWrite();
+      M5.Display.display(0, 0, 200, 200);
+    } else {
+      M5.Display.startWrite();
+      solar::renderHeader(M5.Display, clockSnapshot, page, true);
+      solar::renderFooter(M5.Display, snapshot, page, true);
+      M5.Display.endWrite();
+      M5.Display.display(0, 0, 200, 29);
+      M5.Display.display(0, 184, 200, 16);
+    }
+    M5.Display.waitDisplay();
+    Serial.printf(
+        "SLEEP page=%d LAST=%02d:%02d:%02d; chrome-only fast refresh complete\n",
+        page + 1, clockSnapshot.hour, clockSnapshot.minute, clockSnapshot.second);
   } else {
-    M5.Display.startWrite();
-    solar::renderHeader(M5.Display, clockSnapshot, page, true);
-    solar::renderFooter(M5.Display, snapshot, page, true);
-    M5.Display.endWrite();
-    M5.Display.display(0, 0, 200, 29);
-    M5.Display.display(0, 184, 200, 16);
+    Serial.printf(
+        "SLEEP page=%d LAST=%02d:%02d:%02d; alarm-quality sleep render complete\n",
+        page + 1, clockSnapshot.hour, clockSnapshot.minute, clockSnapshot.second);
   }
-  M5.Display.waitDisplay();
-  Serial.printf(
-      "SLEEP page=%d LAST=%02d:%02d:%02d; chrome-only fast refresh complete\n",
-      page + 1, clockSnapshot.hour, clockSnapshot.minute, clockSnapshot.second);
 
   if (page != savedPage && settings.begin("ink-standby", false)) {
     settings.putUChar("page", static_cast<uint8_t>(page));
@@ -386,9 +390,9 @@ void setup() {
   snapshot.sys.alarmWake = alarmWake;
   snapshot.sys.hasChargeDetect = false;
 
-  refresh(true);
+  refresh(true, alarmWake);
   if (alarmWake) {
-    shutdown();
+    shutdown(true);
     return;
   }
   // Release boot buttons before interpreting a new paging or sleep gesture.

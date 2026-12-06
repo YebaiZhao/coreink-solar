@@ -176,7 +176,7 @@ int main() {
   s.minute = 6;
   s.second = 16;
   s.charging = false;
-  s.sys = {"1.4.0", "2026-12-03", "ESP32-PICO-D4", 240, 4, 248, false, false};
+  s.sys = {"1.5.0", "2026-12-06", "ESP32-PICO-D4", 240, 4, 248, false, false};
 
   assert(std::abs(solar::julianDate(s) - 2461376.629351852) < 1e-8);
 
@@ -314,6 +314,10 @@ int main() {
         assert(awake[y][x] == b.pixels[y][x]);
       }
     }
+
+    Bitmap singleSleep;
+    solar::render(singleSleep, s, c, page, true);
+    assert(std::memcmp(singleSleep.pixels, b.pixels, sizeof(b.pixels)) == 0);
 
     if (page == solar::PAGE_SOLAR_DIAL) {
       b.save("dist/previews/home-sleep.pbm");

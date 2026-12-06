@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FONT = ROOT / ".local" / "fonts" / "ZLabsPixel_12px_M_CN.ttf"
-DEFAULT_SOURCE = ROOT / "src" / "solar.hpp"
+DEFAULT_SOURCE = ROOT / "src"
 DEFAULT_OUT = ROOT / "src" / "cn_font.hpp"
 
 
@@ -194,11 +194,20 @@ class TrueTypeFont:
 def collect_codepoints(source_path: Path) -> list:
     cps = set(range(0x20, 0x7F))
     cps.update((0x00B0, 0x00B1, 0x00B7))  # degree, plus-minus, middle dot
-    text = source_path.read_text(encoding="utf-8")
-    for ch in text:
-        code = ord(ch)
-        if code >= 0x80:
-            cps.add(code)
+    paths = (
+        [
+            p
+            for p in sorted(source_path.glob("*.hpp"))
+            if p.name not in ("cn_font.hpp", "moon_map.hpp")
+        ]
+        if source_path.is_dir()
+        else [source_path]
+    )
+    for path in paths:
+        for ch in path.read_text(encoding="utf-8"):
+            code = ord(ch)
+            if code >= 0x80:
+                cps.add(code)
     return sorted(cps)
 
 
@@ -229,7 +238,7 @@ def main() -> None:
         "  uint16_t rows[12];",
         "};",
         "",
-        f"inline constexpr CnGlyph kCnGlyphs[{len(glyphs)}] = {{",
+        f"static constexpr CnGlyph kCnGlyphs[{len(glyphs)}] = {{",
     ]
     for cp, width, rows in glyphs:
         hex_rows = ", ".join(f"0x{r:04X}" for r in rows)
