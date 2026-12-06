@@ -2,7 +2,7 @@
 
 ## 范围与当前状态
 
-这是 M5Stack CoreInk 的独立 PlatformIO 固件，当前 1.4.0。先读 README.md、docs/design.md、docs/validation.md，再查看相关源文件和 Git 状态。
+这是 M5Stack CoreInk 的独立 PlatformIO 固件，当前 1.5.0。先读 README.md、docs/design.md、docs/validation.md，再查看相关源文件和 Git 状态。
 
 本机若存在 `.local/CONVERSATION_HANDOFF.md`，开始工作前一并阅读；其中保存完整的需求演进、已踩坑、证据与接续上下文。它被 Git 忽略，不复制到公共文档或上传。
 
